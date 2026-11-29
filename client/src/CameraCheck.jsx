@@ -1,9 +1,19 @@
 import { useEffect, useRef, useState } from "react";
 import { CheckCircleIcon, PlayIcon, StopIcon, VideoCameraIcon, WarningIcon } from "@phosphor-icons/react";
-import { canUseCamera, loadCameraDeviceId, openCameraStream, VIDEO_MAX_FRAMERATE } from "./voiceVideo.js";
+import {
+  CAMERA_DEVICE_EVENT,
+  canUseCamera,
+  chooseCameraDevice,
+  loadCameraDeviceId,
+  openCameraStream,
+  VIDEO_MAX_FRAMERATE,
+} from "./voiceVideo.js";
+import { useAudioDevices } from "./voiceAudio.js";
+import DeviceSelect from "./DeviceSelect.jsx";
 
 // Settings' camera counterpart to the mic check: opens the camera the call
-// would use (the one picked in Voice Chat's device list), shows it, and
+// would use -- picked right here, or in Voice Chat's device list; the two
+// stay in sync (voiceVideo.js chooseCameraDevice) -- shows it, and
 // reports what it actually delivers -- the resolution the browser negotiated
 // and the frame rate measured off real frames. A webcam's frame rate is the
 // usual hidden culprit: most quietly halve it in a dim room.
@@ -19,7 +29,7 @@ function describeError(err) {
       return "Camera access is blocked. Allow it in your browser's site settings, then try again.";
     case "NotFoundError":
     case "OverconstrainedError":
-      return "No camera found. Plug one in (or pick another in Voice Chat's devices), then try again.";
+      return "No camera found. Plug one in (or pick another above), then try again.";
     case "NotReadableError":
     case "AbortError":
       return "Your camera is busy in another app (Zoom, Teams, OBS…). Close it there, then try again.";
@@ -93,9 +103,19 @@ export default function CameraCheck() {
   const [stream, setStream] = useState(null);
   const [starting, setStarting] = useState(false);
   const [error, setError] = useState("");
+  const [deviceId, setDeviceId] = useState(loadCameraDeviceId);
   const videoRef = useRef(null);
   const streamRef = useRef(null);
+  const openSeq = useRef(0);
   const fps = useMeasuredFps(videoRef, stream);
+  const { cameras, camerasLabeled, refresh: refreshDevices } = useAudioDevices();
+
+  // Picked in the Voice panel while this page is open: follow it.
+  useEffect(() => {
+    const onChoose = (e) => setDeviceId(e.detail || "");
+    window.addEventListener(CAMERA_DEVICE_EVENT, onChoose);
+    return () => window.removeEventListener(CAMERA_DEVICE_EVENT, onChoose);
+  }, []);
 
   useEffect(() => {
     const el = videoRef.current;
@@ -106,17 +126,25 @@ export default function CameraCheck() {
   // Leaving the page mid-test shouldn't leave the camera light on.
   useEffect(() => () => streamRef.current?.getTracks().forEach((t) => t.stop()), []);
 
-  async function handleToggle() {
-    if (stream) {
-      stream.getTracks().forEach((t) => t.stop());
-      streamRef.current = null;
-      setStream(null);
-      return;
-    }
+  function stopStream() {
+    openSeq.current += 1; // drops any open still in flight
+    streamRef.current?.getTracks().forEach((t) => t.stop());
+    streamRef.current = null;
+    setStream(null);
+  }
+
+  async function startStream(id) {
+    const seq = ++openSeq.current;
     setError("");
     setStarting(true);
     try {
-      const next = await openCameraStream(loadCameraDeviceId());
+      const next = await openCameraStream(id);
+      if (seq !== openSeq.current) {
+        next.getTracks().forEach((t) => t.stop());
+        return;
+      }
+      // Permission was just granted: the device list can now carry names.
+      refreshDevices();
       const [track] = next.getVideoTracks();
       // Unplugged mid-test: drop back to idle rather than freeze.
       track?.addEventListener("ended", () => {
@@ -129,9 +157,25 @@ export default function CameraCheck() {
       streamRef.current = next;
       setStream(next);
     } catch (err) {
-      setError(describeError(err));
+      if (seq === openSeq.current) setError(describeError(err));
     } finally {
-      setStarting(false);
+      if (seq === openSeq.current) setStarting(false);
+    }
+  }
+
+  function handleToggle() {
+    if (stream) stopStream();
+    else startStream(deviceId);
+  }
+
+  // Saved for the call too; mid-test, swap the preview to the new camera.
+  // The old one is released first -- some webcams won't share with themselves.
+  function handlePickCamera(id) {
+    setDeviceId(id);
+    chooseCameraDevice(id);
+    if (streamRef.current) {
+      stopStream();
+      startStream(id);
     }
   }
 
@@ -157,6 +201,12 @@ export default function CameraCheck() {
         </div>
 
         <div className="mic-check-controls">
+          {cameras.length > 0 && (
+            <div className="camera-check-source">
+              <DeviceSelect label="Camera" devices={cameras} value={deviceId} onChange={handlePickCamera} kind="camera" />
+              {!camerasLabeled && <p className="voice-device-hint">Camera names appear once you've allowed camera access (run the test once).</p>}
+            </div>
+          )}
           <button type="button" className="panel-btn panel-btn--test" onClick={handleToggle} disabled={starting}>
             {live ? <StopIcon weight="fill" /> : <PlayIcon weight="fill" />}
             {starting ? "Starting…" : live ? "Stop Test" : "Test Camera"}

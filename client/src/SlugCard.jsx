@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import { ArrowsClockwiseIcon, SparkleIcon } from "@phosphor-icons/react";
+import { ArrowsClockwiseIcon, BandaidsIcon, SparkleIcon } from "@phosphor-icons/react";
 import {
   LOYALTY_TIER_LABELS,
   LOYALTY_TIERS,
@@ -268,6 +268,8 @@ export default function SlugCard({
   // deliberately unlike the element-coloured Bonded look (and it wins over it
   // when a slug is both).
   const isMega = !redacted && Boolean(slug.megaMorphAllowed);
+  // DM-set: an injured slug can't be loaded into a magazine until healed.
+  const isInjured = !redacted && Boolean(slug.injured);
 
   const faceProps = {
     slug,
@@ -287,7 +289,7 @@ export default function SlugCard({
         flipsOnClick ? "slug-card--flippable" : ""
       } ${flipped ? "slug-card--flipped" : ""} ${redacted ? "slug-card--redacted" : ""} ${
         isBonded ? "slug-card--bonded" : ""
-      } ${isMega ? "slug-card--mega" : ""}`}
+      } ${isMega ? "slug-card--mega" : ""} ${isInjured ? "slug-card--injured" : ""}`}
       style={{ "--type-color": typeColor(slug.type) }}
       onClick={handleCardClick}
     >
@@ -302,6 +304,19 @@ export default function SlugCard({
           <span className="slug-card-mega-badge slug-card-mega-badge--back" aria-hidden={!flipped}>
             <SparkleIcon weight="fill" />
             Mega Morph
+          </span>
+        </>
+      )}
+
+      {isInjured && (
+        <>
+          <span className="slug-card-injured-badge" title="Injured -- can't be loaded into a blaster until the DM heals it" aria-hidden={flipped}>
+            <BandaidsIcon weight="fill" />
+            Injured
+          </span>
+          <span className="slug-card-injured-badge slug-card-injured-badge--back" aria-hidden={!flipped}>
+            <BandaidsIcon weight="fill" />
+            Injured
           </span>
         </>
       )}

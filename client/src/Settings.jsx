@@ -23,7 +23,17 @@ import NavBar from "./NavBar.jsx";
 import { THEMES, DEFAULT_THEME } from "./theme.js";
 import { volumeToGain } from "./soundVolume.js";
 import { useMicLevel } from "./useMicLevel.js";
-import { loadInputDeviceId } from "./voiceAudio.js";
+import {
+  INPUT_DEVICE_EVENT,
+  OUTPUT_DEVICE_EVENT,
+  chooseInputDevice,
+  chooseOutputDevice,
+  loadInputDeviceId,
+  loadOutputDeviceId,
+  supportsOutputSelection,
+  useAudioDevices,
+} from "./voiceAudio.js";
+import DeviceSelect from "./DeviceSelect.jsx";
 import { openMic, supportsNoiseCancel } from "./micPipeline.js";
 import CameraCheck from "./CameraCheck.jsx";
 import "./Panel.css";
@@ -135,6 +145,17 @@ export default function Settings() {
   const listenBackRef = useRef(null);
   const micLevel = useMicLevel(micStream);
 
+  // Mic and speakers for the test -- the same per-browser choice the Voice
+  // panel's device list makes, kept in sync both ways (voiceAudio.js
+  // chooseInputDevice / chooseOutputDevice). The speakers apply to the call
+  // and to Hear Yourself, so the listen-back tests them too.
+  const { inputs, outputs, labeled: devicesLabeled, refresh: refreshDevices } = useAudioDevices();
+  const [micDeviceId, setMicDeviceId] = useState(loadInputDeviceId);
+  const [speakerDeviceId, setSpeakerDeviceId] = useState(loadOutputDeviceId);
+  const micDeviceIdRef = useRef(micDeviceId);
+  micDeviceIdRef.current = micDeviceId;
+  const showSpeakerPicker = supportsOutputSelection() && outputs.length > 0;
+
   useEffect(() => {
     if (typeof user?.masterVolume === "number") setMasterVolume(user.masterVolume);
   }, [user?.masterVolume]);
@@ -163,6 +184,24 @@ export default function Settings() {
     if (el.srcObject !== stream) el.srcObject = stream;
     if (stream) el.play().catch(() => {});
   }, [listenBack, micStream]);
+
+  // ...through the chosen speakers.
+  useEffect(() => {
+    const el = listenBackRef.current;
+    if (el && typeof el.setSinkId === "function") el.setSinkId(speakerDeviceId || "").catch(() => {});
+  }, [speakerDeviceId]);
+
+  // Picked in the Voice panel while this page is open: follow it.
+  useEffect(() => {
+    const onInput = (e) => setMicDeviceId(e.detail || "");
+    const onOutput = (e) => setSpeakerDeviceId(e.detail || "");
+    window.addEventListener(INPUT_DEVICE_EVENT, onInput);
+    window.addEventListener(OUTPUT_DEVICE_EVENT, onOutput);
+    return () => {
+      window.removeEventListener(INPUT_DEVICE_EVENT, onInput);
+      window.removeEventListener(OUTPUT_DEVICE_EVENT, onOutput);
+    };
+  }, []);
 
   useEffect(() => {
     if (user?.combatSfxVolumes) setSfxVolumes(user.combatSfxVolumes);
@@ -382,11 +421,13 @@ export default function Settings() {
     const seq = ++micOpenSeq.current;
     setMicError("");
     try {
-      const mic = await openMic(loadInputDeviceId(), { noiseCancel: withNoiseCancel });
+      const mic = await openMic(micDeviceIdRef.current, { noiseCancel: withNoiseCancel });
       if (seq !== micOpenSeq.current) {
         mic.dispose();
         return;
       }
+      // Permission was just granted: the device list can now carry names.
+      refreshDevices();
       micRef.current?.dispose();
       micRef.current = mic;
       setMicStream(mic.stream);
@@ -399,6 +440,19 @@ export default function Settings() {
   function handleToggleMicTest() {
     if (micStream) stopMicTest();
     else startMicTest(noiseCancel);
+  }
+
+  // Saved for the call too; a running test reopens on the new mic.
+  function handlePickMic(id) {
+    micDeviceIdRef.current = id;
+    setMicDeviceId(id);
+    chooseInputDevice(id);
+    if (micRef.current) startMicTest(noiseCancel);
+  }
+
+  function handlePickSpeakers(id) {
+    setSpeakerDeviceId(id);
+    chooseOutputDevice(id);
   }
 
   async function handleToggleNoiseCancel() {
@@ -442,7 +496,7 @@ export default function Settings() {
               </span>
               <div className="panel-header-text">
                 <h2>Voice &amp; Video</h2>
-                <p>How your mic activates in party voice chat, and a way to check your mic and camera work.</p>
+                <p>How your mic activates in party voice chat, which devices it uses, and a way to check your mic and camera work.</p>
               </div>
             </div>
             <div className="panel-body">
@@ -501,6 +555,18 @@ export default function Settings() {
                 </button>
               </div>
               {noiseCancelError && <p className="panel-error">{noiseCancelError}</p>}
+
+              {inputs.length > 0 && (
+                <div className="settings-audio-devices">
+                  <div className="settings-audio-devices-row">
+                    <DeviceSelect label="Microphone" devices={inputs} value={micDeviceId} onChange={handlePickMic} kind="mic" />
+                    {showSpeakerPicker && (
+                      <DeviceSelect label="Speakers" devices={outputs} value={speakerDeviceId} onChange={handlePickSpeakers} kind="speakers" />
+                    )}
+                  </div>
+                  {!devicesLabeled && <p className="voice-device-hint">Device names appear once you've allowed microphone access (run the mic test once).</p>}
+                </div>
+              )}
 
               <div className="mic-check">
                 <div className={`mic-check-meter${micStream ? " mic-check-meter--live" : ""}`} style={{ "--mic-level": micLevel }}>

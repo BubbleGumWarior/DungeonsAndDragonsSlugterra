@@ -14,34 +14,13 @@ import {
 } from "@phosphor-icons/react";
 import { useVoiceChat } from "./VoiceChatContext.jsx";
 import { useAudioDevices } from "./voiceAudio.js";
+import DeviceSelect from "./DeviceSelect.jsx";
 import { MAX_VOICE_VOLUME } from "./soundVolume.js";
 import "./Panel.css";
 import "./VoicePanel.css";
 
 function initial(name) {
   return (name || "?").trim().charAt(0).toUpperCase() || "?";
-}
-
-// Chrome lists a "default" and a "communications" alias for the same devices
-// it already lists individually; "System default" covers the first and the
-// second is just noise in a short list.
-const isAlias = (device) => device.deviceId === "default" || device.deviceId === "communications";
-
-function DeviceSelect({ label, devices, value, onChange, fallbackName }) {
-  const options = devices.filter((d) => !isAlias(d));
-  return (
-    <label className="voice-device-field">
-      <span className="voice-device-label">{label}</span>
-      <select value={options.some((d) => d.deviceId === value) ? value : ""} onChange={(e) => onChange(e.target.value)}>
-        <option value="">System default</option>
-        {options.map((d, i) => (
-          <option key={d.deviceId || i} value={d.deviceId}>
-            {d.label || `${fallbackName} ${i + 1}`}
-          </option>
-        ))}
-      </select>
-    </label>
-  );
 }
 
 // Mic, speaker and camera choice. Saved per-browser (see voiceAudio.js and
@@ -70,12 +49,12 @@ function DevicePicker() {
         Devices
       </summary>
       <div className="voice-devices-body">
-        <DeviceSelect label="Microphone" devices={inputs} value={inputDeviceId} onChange={setInputDevice} fallbackName="Microphone" />
+        <DeviceSelect label="Microphone" devices={inputs} value={inputDeviceId} onChange={setInputDevice} kind="mic" />
         {showOutput && (
-          <DeviceSelect label="Speakers" devices={outputs} value={outputDeviceId} onChange={setOutputDevice} fallbackName="Speakers" />
+          <DeviceSelect label="Speakers" devices={outputs} value={outputDeviceId} onChange={setOutputDevice} kind="speakers" />
         )}
         {showCamera && (
-          <DeviceSelect label="Camera" devices={cameras} value={cameraDeviceId} onChange={setCameraDevice} fallbackName="Camera" />
+          <DeviceSelect label="Camera" devices={cameras} value={cameraDeviceId} onChange={setCameraDevice} kind="camera" />
         )}
         {!labeled && <p className="voice-device-hint">Device names appear once you've allowed microphone access (join the call once).</p>}
       </div>

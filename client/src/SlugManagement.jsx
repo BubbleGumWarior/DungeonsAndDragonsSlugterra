@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { MagnifyingGlassIcon, SparkleIcon } from "@phosphor-icons/react";
+import { BandaidsIcon, MagnifyingGlassIcon, SparkleIcon } from "@phosphor-icons/react";
 import { useAuth } from "./AuthContext.jsx";
 import { useLiveState } from "./AccessSocket.jsx";
 import SlugCard from "./SlugCard.jsx";
@@ -11,9 +11,9 @@ import { NarrowSwitch, QuickRemove, RecipientRail, useRecipient, useStatus } fro
 import "./SlugManagement.css";
 import "./InventoryDesk.css";
 
-// One player's slugs, with the per-slug Mega Morph permission and the food
-// meter (DM can nudge it up or down) on each card.
-function PlayerSlugPanel({ recipient, slugs, onEdit, onToggleMega, onRemove, onSlugChange, readOnly = false }) {
+// One player's slugs, with the per-slug Mega Morph permission, the injured
+// toggle and the food meter (DM can nudge it up or down) on each card.
+function PlayerSlugPanel({ recipient, slugs, onEdit, onToggleMega, onToggleInjured, onRemove, onSlugChange, readOnly = false }) {
   const [query, setQuery] = useState("");
 
   if (!recipient) {
@@ -27,6 +27,7 @@ function PlayerSlugPanel({ recipient, slugs, onEdit, onToggleMega, onRemove, onS
   const q = query.trim().toLowerCase();
   const shown = q ? slugs.filter((s) => s.name.toLowerCase().includes(q) || s.type.toLowerCase().includes(q)) : slugs;
   const megaCount = slugs.filter((s) => s.megaMorphAllowed).length;
+  const injuredCount = slugs.filter((s) => s.injured).length;
 
   return (
     <section className="desk-satchel" aria-label={`${recipient.name}'s slugs`}>
@@ -43,6 +44,7 @@ function PlayerSlugPanel({ recipient, slugs, onEdit, onToggleMega, onRemove, onS
         <p className="desk-satchel-meta">
           {slugs.length === 0 ? "No slugs yet" : `${slugs.length} ${slugs.length === 1 ? "slug" : "slugs"}`}
           {megaCount > 0 && ` · ${megaCount} can Mega Morph`}
+          {injuredCount > 0 && ` · ${injuredCount} injured`}
         </p>
       </header>
 
@@ -79,6 +81,20 @@ function PlayerSlugPanel({ recipient, slugs, onEdit, onToggleMega, onRemove, onS
                   >
                     <SparkleIcon weight={slug.megaMorphAllowed ? "fill" : "bold"} />
                     {slug.megaMorphAllowed ? "Can Mega Morph" : "Allow Mega Morph"}
+                  </button>
+                  <button
+                    type="button"
+                    className={`slug-management-injured-toggle ${slug.injured ? "slug-management-injured-toggle--on" : ""}`}
+                    aria-pressed={Boolean(slug.injured)}
+                    onClick={() => onToggleInjured(slug)}
+                    title={
+                      slug.injured
+                        ? "Injured -- click to heal it so it can be loaded again"
+                        : "Mark this slug injured: it's pulled from its magazine and can't be loaded until you heal it"
+                    }
+                  >
+                    <BandaidsIcon weight={slug.injured ? "fill" : "bold"} />
+                    {slug.injured ? "Injured · Heal" : "Mark Injured"}
                   </button>
                 </div>
               }
@@ -195,6 +211,22 @@ export default function SlugManagement({ readOnly = false }) {
     if (!res.ok) return;
     const data = await res.json();
     setSlugs((prev) => prev.map((s) => (s.id === data.slug.id ? data.slug : s)));
+  }
+
+  async function toggleInjured(slug) {
+    const res = await fetch(`/api/slugs/${slug.id}/injured`, {
+      method: "PATCH",
+      headers: authHeaders({ "Content-Type": "application/json" }),
+      body: JSON.stringify({ injured: !slug.injured }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      setStatus({ text: data.error || "Could not update that slug.", error: true });
+      return;
+    }
+    // Merge so the DM-only loyalty shot counts on this row survive.
+    setSlugs((prev) => prev.map((s) => (s.id === data.slug.id ? { ...s, ...data.slug } : s)));
+    setStatus({ text: data.slug.injured ? `${slug.name} is injured and out of the magazine.` : `${slug.name} has healed.` });
   }
 
   async function deleteTemplate(template) {
@@ -385,7 +417,7 @@ export default function SlugManagement({ readOnly = false }) {
           />
         </div>}
         <div className={`desk-pane desk-pane--gear ${!readOnly && narrowView !== "gear" ? "desk-pane--away" : ""}`}>
-          <PlayerSlugPanel key={recipient?.id} readOnly={readOnly} recipient={recipient} slugs={held} onEdit={(slug) => setModal({ type: "edit-instance", slug })} onToggleMega={toggleMegaMorph} onRemove={removeSlug} onSlugChange={(next) => setSlugs((prev) => prev.map((s) => (s.id === next.id ? { ...s, ...next } : s)))} />
+          <PlayerSlugPanel key={recipient?.id} readOnly={readOnly} recipient={recipient} slugs={held} onEdit={(slug) => setModal({ type: "edit-instance", slug })} onToggleMega={toggleMegaMorph} onToggleInjured={toggleInjured} onRemove={removeSlug} onSlugChange={(next) => setSlugs((prev) => prev.map((s) => (s.id === next.id ? { ...s, ...next } : s)))} />
         </div>
       </div>
 

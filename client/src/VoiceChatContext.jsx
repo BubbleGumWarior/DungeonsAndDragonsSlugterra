@@ -4,22 +4,25 @@ import { useLiveState } from "./AccessSocket.jsx";
 import { volumeToGain, voiceVolumeToGain, MAX_VOICE_VOLUME } from "./soundVolume.js";
 import { createLevelSampler, SPEAKING_THRESHOLD } from "./useMicLevel.js";
 import {
+  INPUT_DEVICE_EVENT,
+  OUTPUT_DEVICE_EVENT,
+  chooseInputDevice,
+  chooseOutputDevice,
   createVoiceAudioGraph,
   loadInputDeviceId,
   loadOutputDeviceId,
-  saveInputDeviceId,
-  saveOutputDeviceId,
   supportsOutputSelection,
 } from "./voiceAudio.js";
 import { openMic } from "./micPipeline.js";
 import {
+  CAMERA_DEVICE_EVENT,
+  chooseCameraDevice,
   VIDEO_MAX_FRAMERATE,
   openCameraStream,
   canUseCamera,
   findVideoTransceiver,
   loadCameraDeviceId,
   loadReceiveVideo,
-  saveCameraDeviceId,
   saveReceiveVideo,
   videoBitrateForPeers,
 } from "./voiceVideo.js";
@@ -97,6 +100,10 @@ function tuneOpusSdp(sdp) {
 const ICE_DISCONNECT_GRACE_MS = 4000;
 const ICE_RETRY_MS = 8000;
 const ICE_RESTARTS_BEFORE_RESET = 3;
+// A brand-new link that still isn't connected after this long is treated as
+// stuck (see the watchdog in ensurePeerConnection). Generous enough for a
+// slow TURN allocation on a bad connection.
+const CONNECT_TIMEOUT_MS = 12000;
 
 const TURN_FETCH_TIMEOUT_MS = 4000;
 const TURN_FETCH_ATTEMPTS = 3;
@@ -222,6 +229,11 @@ export default function VoiceChatProvider({ children }) {
   // then stop encoding/sending our video to them (see applyVideoEncoding).
   const peerWantsVideoRef = useRef(new Map());
   const encodingChainsRef = useRef(new WeakMap()); // RTCPeerConnection -> pending setParameters chain
+  const rejoinPendingRef = useRef(false); // a socket-reconnect voice-join is awaiting its "joined" ack
+  const signalChainRef = useRef(Promise.resolve()); // inbound signals run one at a time, in arrival order
+  const [peerRebuildTick, setPeerRebuildTick] = useState(0); // re-runs the roster effect after a forced rebuild
+  const voiceRosterRef = useRef(voiceRoster); // for signal handlers, which run later than the render they came from
+  voiceRosterRef.current = voiceRoster;
 
   useEffect(() => {
     inCallRef.current = inCall;
@@ -517,6 +529,11 @@ export default function VoiceChatProvider({ children }) {
 
     peersRef.current.set(peerId, pc);
     setConnectedPeerIds([...peersRef.current.keys()]);
+    // Watchdog: a link that never gets going (an offer or answer lost, or
+    // landing on a connection that was replaced) raises no ICE events at all,
+    // so the disconnected/failed recovery below would never notice it. If it
+    // isn't up in time, run the same recovery as for a dropped link.
+    scheduleIceRecovery(peerId, pc, CONNECT_TIMEOUT_MS);
     return pc;
   }
 
@@ -615,7 +632,11 @@ export default function VoiceChatProvider({ children }) {
     iceRecoveryRef.current.set(peerId, rec);
     rec.attempts += 1;
 
-    if (rec.attempts > ICE_RESTARTS_BEFORE_RESET) {
+    // An offer still unanswered at the second try was lost (or answered onto
+    // a connection the other side has since replaced): restarting can't help,
+    // since a restart needs a stable connection, so rebuild instead.
+    const offerStuck = pc.signalingState !== "stable" && rec.attempts > 1;
+    if (rec.attempts > ICE_RESTARTS_BEFORE_RESET || offerStuck) {
       console.warn(`[voice] ICE restarts exhausted for ${peerId}, rebuilding the connection`);
       sendMessage({ type: "voice-signal", to: peerId, signal: { kind: "reset" } });
       closePeerConnection(peerId);
@@ -652,12 +673,23 @@ export default function VoiceChatProvider({ children }) {
     // resumed with peers still open means we were dropped -- every peer has
     // already torn its side down, so ours are orphaned: reset and let the
     // next roster broadcast renegotiate everyone from scratch.
+    //
+    // Only a re-announce after a socket reconnect can be "dropped". The ack
+    // to a fresh Join used to land here too, and when it arrived after the
+    // roster effect had already opened links and sent offers, it closed them
+    // all: the answers then hit blank connections and those pairs stayed
+    // silent for the whole session.
     if (signal.kind === "joined") {
-      if (!signal.resumed && peersRef.current.size > 0) {
+      const wasReconnect = rejoinPendingRef.current;
+      rejoinPendingRef.current = false;
+      if (wasReconnect && !signal.resumed && peersRef.current.size > 0) {
         console.log("[voice] rejoined after being dropped -- rebuilding all peer connections");
         for (const id of [...peersRef.current.keys()]) closePeerConnection(id);
         setConnectedPeerIds([]);
         prevRosterIdsRef.current = null;
+        // Rebuild from whatever roster we have now rather than waiting for a
+        // broadcast that may already have been processed.
+        setPeerRebuildTick((n) => n + 1);
       }
       return;
     }
@@ -674,10 +706,15 @@ export default function VoiceChatProvider({ children }) {
     // The other side can't restart ICE itself (it isn't the offerer), so it
     // asks us -- if we are the offerer.
     if (signal.kind === "restart-request") {
+      if (selfId >= peerId) return;
       const existing = peersRef.current.get(peerId);
-      if (existing && selfId < peerId) {
+      if (existing) {
         setRecovering(peerId, true);
         restartOrResetPeer(peerId, existing);
+      } else if (voiceRosterRef.current.some((p) => p.userId === peerId)) {
+        // We have no link to them at all (ours was torn down and never
+        // rebuilt), so the "restart" is simply a first offer.
+        startOffer(peerId, ensurePeerConnection(peerId));
       }
       return;
     }
@@ -689,7 +726,14 @@ export default function VoiceChatProvider({ children }) {
       if (existing) applyVideoEncoding(peerId, existing);
       return;
     }
-    const pc = ensurePeerConnection(peerId);
+    // Only an offer may open a new link. An answer or candidate for a link we
+    // no longer have belongs to a connection that's gone; making a blank one
+    // for it just leaves a dead link that nothing ever negotiates.
+    const pc = signal.kind === "offer" ? ensurePeerConnection(peerId) : peersRef.current.get(peerId);
+    if (!pc) {
+      console.log(`[voice] ignoring ${signal.kind} from ${peerId}: no open link`);
+      return;
+    }
     try {
       if (signal.kind === "offer") {
         await pc.setRemoteDescription(new RTCSessionDescription(signal.sdp));
@@ -708,6 +752,12 @@ export default function VoiceChatProvider({ children }) {
         console.log(`[voice] answer sent -> ${peerId}`);
         applyVideoEncoding(peerId, pc);
       } else if (signal.kind === "answer") {
+        if (pc.signalingState !== "have-local-offer") {
+          // A stale answer (to an offer from a link since rebuilt). The
+          // watchdog re-offers if this link is still waiting on a real one.
+          console.log(`[voice] ignoring answer from ${peerId} in state ${pc.signalingState}`);
+          return;
+        }
         await pc.setRemoteDescription(new RTCSessionDescription(signal.sdp));
         await flushPendingCandidates(peerId, pc);
         applyVideoEncoding(peerId, pc);
@@ -729,8 +779,17 @@ export default function VoiceChatProvider({ children }) {
   // anyone gone. Only the lower userId of a pair ever sends the opening
   // offer, so two peers can never race to both initiate at once -- no
   // glare-resolution logic needed for a table this size.
+  //
+  // Nothing happens until the roster lists US. Before that, our own roster
+  // copy is from before we joined, and the server only adds us once our
+  // character name resolves -- an offer sent earlier would reach peers who
+  // don't have us in their roster yet, and the next roster broadcast they got
+  // (someone else's join or mute) would close the link they had just made for
+  // us. Waiting means every peer has received the same roster that has us in
+  // it before our offer arrives.
   useEffect(() => {
     if (!inCall || selfId == null) return;
+    if (!voiceRoster.some((p) => p.userId === selfId)) return;
     const otherIds = voiceRoster.filter((p) => p.userId !== selfId).map((p) => p.userId);
     const otherIdSet = new Set(otherIds);
     console.log(`[voice] roster effect: selfId=${selfId} otherIds=${JSON.stringify(otherIds)} existingPeers=${JSON.stringify([...peersRef.current.keys()])}`);
@@ -750,7 +809,7 @@ export default function VoiceChatProvider({ children }) {
     // Table size changed, so each stream's share of the upload budget did too.
     applyAllVideoEncodings();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [voiceRoster, inCall, selfId]);
+  }, [voiceRoster, inCall, selfId, peerRebuildTick]);
 
   // React to inbound signaling envelopes relayed through the /ws socket.
   // Drains the WHOLE queue every time, not just "the latest one" -- see
@@ -765,11 +824,21 @@ export default function VoiceChatProvider({ children }) {
     const queue = voiceSignalQueueRef.current;
     const batch = queue.splice(0, queue.length);
     if (batch.length === 0 || !inCallRef.current) return;
-    (async () => {
+    // Chained, not just awaited within this batch: a second tick can land
+    // while the first batch is still mid-offer, and two handleSignal calls
+    // interleaving on one connection (an answer being built while candidates
+    // or a restart offer arrive) leave it in the wrong signaling state.
+    signalChainRef.current = signalChainRef.current.then(async () => {
       for (const { from, signal } of batch) {
-        await handleSignal(from, signal);
+        if (!inCallRef.current) return;
+        try {
+          await handleSignal(from, signal);
+        } catch (err) {
+          // Never let one bad signal stall every signal queued behind it.
+          console.error("Voice signal handling failed:", err);
+        }
       }
-    })();
+    });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [voiceSignalTick]);
 
@@ -785,7 +854,8 @@ export default function VoiceChatProvider({ children }) {
     // If the roster does churn (we were dropped, or the server restarted),
     // reseed the chime baseline so that doesn't fire spurious sounds.
     prevRosterIdsRef.current = null;
-    sendMessage({ type: "voice-join" });
+    rejoinPendingRef.current = true;
+    sendMessage({ type: "voice-join", resume: true });
     sendMessage({ type: "voice-mute-state", muted: selfMutedRef.current });
     sendMessage({ type: "voice-camera-state", camera: cameraOnRef.current });
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -873,11 +943,14 @@ export default function VoiceChatProvider({ children }) {
         fetchIceServers(token),
       ]);
       iceServersRef.current = iceServers;
+      // Opening the mic is what interrupts the playback context on iOS.
+      graph?.resume();
       micSwapSeqRef.current += 1;
       micRef.current = mic;
       localStreamRef.current = mic.stream;
       ensureSampler("self", mic.stream);
       applyLocalTrackState();
+      rejoinPendingRef.current = false;
       sendMessage({ type: "voice-join" });
       setInCall(true);
       playCue(JOIN_SOUND_SRC, cueVolumeRef.current);
@@ -995,8 +1068,10 @@ export default function VoiceChatProvider({ children }) {
   // Outside a call it just remembers the choice for the next join.
   const setInputDevice = useCallback(
     async (deviceId) => {
-      saveInputDeviceId(deviceId);
+      // Ref first: chooseInputDevice's event comes straight back to the
+      // listener below, which must see this id as already adopted.
       inputDeviceIdRef.current = deviceId;
+      chooseInputDevice(deviceId);
       setInputDeviceIdState(deviceId);
       if (!inCallRef.current) return;
       try {
@@ -1009,6 +1084,16 @@ export default function VoiceChatProvider({ children }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [applyLocalTrackState]
   );
+
+  // A mic picked in Settings' mic test (voiceAudio.js chooseInputDevice).
+  useEffect(() => {
+    const onChoose = (e) => {
+      const id = e.detail || "";
+      if (id !== inputDeviceIdRef.current) setInputDevice(id);
+    };
+    window.addEventListener(INPUT_DEVICE_EVENT, onChoose);
+    return () => window.removeEventListener(INPUT_DEVICE_EVENT, onChoose);
+  }, [setInputDevice]);
 
   // Noise cancellation flipped in Settings (on this or another device's
   // session): rebuild the live mic with or without RNNoise. Skipped when the
@@ -1024,11 +1109,21 @@ export default function VoiceChatProvider({ children }) {
   }, [noiseCancel]);
 
   const setOutputDevice = useCallback((deviceId) => {
-    saveOutputDeviceId(deviceId);
-    outputDeviceIdRef.current = deviceId;
+    outputDeviceIdRef.current = deviceId; // before the event echoes back
+    chooseOutputDevice(deviceId);
     setOutputDeviceIdState(deviceId);
     audioGraphRef.current?.setOutputDevice(deviceId);
   }, []);
+
+  // Speakers picked in Settings' mic test (voiceAudio.js chooseOutputDevice).
+  useEffect(() => {
+    const onChoose = (e) => {
+      const id = e.detail || "";
+      if (id !== outputDeviceIdRef.current) setOutputDevice(id);
+    };
+    window.addEventListener(OUTPUT_DEVICE_EVENT, onChoose);
+    return () => window.removeEventListener(OUTPUT_DEVICE_EVENT, onChoose);
+  }, [setOutputDevice]);
 
   // ---------------------------------------------------------------- camera
   // Hands a camera track (or null) to every peer's video sender. No
@@ -1105,8 +1200,10 @@ export default function VoiceChatProvider({ children }) {
   // Same idea as setInputDevice: swap the track under every sender live.
   const setCameraDevice = useCallback(
     async (deviceId) => {
-      saveCameraDeviceId(deviceId);
+      // Ref first: chooseCameraDevice's event comes straight back to the
+      // listener below, which must see this id as already adopted.
       cameraDeviceIdRef.current = deviceId;
+      chooseCameraDevice(deviceId);
       setCameraDeviceIdState(deviceId);
       if (!inCallRef.current || !cameraOnRef.current) return;
       try {
@@ -1123,6 +1220,17 @@ export default function VoiceChatProvider({ children }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
     []
   );
+
+  // A camera picked in Settings' camera check (voiceVideo.js
+  // chooseCameraDevice) -- adopt it so the panel and a live call follow.
+  useEffect(() => {
+    const onChoose = (e) => {
+      const id = e.detail || "";
+      if (id !== cameraDeviceIdRef.current) setCameraDevice(id);
+    };
+    window.addEventListener(CAMERA_DEVICE_EVENT, onChoose);
+    return () => window.removeEventListener(CAMERA_DEVICE_EVENT, onChoose);
+  }, [setCameraDevice]);
 
   // Data saver, client-side only: the choice lives in this browser's
   // localStorage and is told to each peer directly, who then stops sending

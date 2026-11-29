@@ -83,6 +83,15 @@ function writePref(key, value) {
 
 export const loadCameraDeviceId = () => readPref(CAMERA_KEY) || "";
 export const saveCameraDeviceId = (id) => writePref(CAMERA_KEY, id);
+
+// Settings' camera check lives outside VoiceChatProvider, so a camera picked
+// there is announced on window; the provider adopts it (updating the Voice
+// panel's picker and switching a live call's camera).
+export const CAMERA_DEVICE_EVENT = "voice-camera-device";
+export function chooseCameraDevice(id) {
+  saveCameraDeviceId(id);
+  window.dispatchEvent(new CustomEvent(CAMERA_DEVICE_EVENT, { detail: id || "" }));
+}
 // Data saver: "off" means don't download anyone else's video. Default on.
 export const loadReceiveVideo = () => readPref(RECEIVE_KEY) !== "off";
 export const saveReceiveVideo = (on) => writePref(RECEIVE_KEY, on ? null : "off");

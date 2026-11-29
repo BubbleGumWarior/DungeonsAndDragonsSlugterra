@@ -138,7 +138,19 @@ export function setupWebSocket(server) {
         // Peers never saw them leave, so their audio links are still up --
         // the ack tells the client it can keep its own side of them too.
         ws.inVoice = true;
-        const existing = voiceRoom.get(userId);
+        let existing = voiceRoom.get(userId);
+        // Only a socket reconnect (resume: true) can pick up where it left
+        // off. A fresh Join while we still list them -- a reload or crash
+        // whose voice-leave never arrived, still inside the grace window --
+        // comes from a page with no peer links at all, so "resuming" would
+        // leave every peer holding a dead link to them. Drop the old entry
+        // first so peers tear down, then join them fresh below.
+        if (existing && !data.resume) {
+          clearVoiceDropTimer(existing);
+          voiceRoom.delete(userId);
+          broadcastVoiceRoster();
+          existing = null;
+        }
         if (existing) {
           clearVoiceDropTimer(existing);
           ws.send(JSON.stringify({ type: "voice-joined", resumed: true }));

@@ -113,6 +113,8 @@ export function toClientSlug(row) {
     loaded: row.loaded,
     podBroken: Boolean(row.pod_broken),
     megaMorphAllowed: Boolean(row.mega_morph_allowed),
+    injured: Boolean(row.injured),
+    counterLosses: row.counter_losses ?? 0,
     createdAt: row.created_at,
   };
 }
@@ -830,6 +832,33 @@ router.patch("/:id/mega-morph", requireDmEdit, async (req, res) => {
   }
 });
 
+// DM-only: mark a slug injured (or healed). An injured slug is pulled out of
+// whatever magazine it sits in and can't be loaded again until the DM clears it.
+router.patch("/:id/injured", requireDmEdit, async (req, res) => {
+  const id = Number(req.params.id);
+  const { injured } = req.body || {};
+  if (typeof injured !== "boolean") {
+    return res.status(400).json({ error: "injured must be true or false." });
+  }
+
+  try {
+    const { rows } = await pool.query(
+      injured
+        ? "UPDATE slugs SET injured = true, counter_losses = 0, equipped_blaster_id = NULL, magazine_slot = NULL WHERE id = $1 RETURNING *"
+        : "UPDATE slugs SET injured = false, counter_losses = 0 WHERE id = $1 RETURNING *",
+      [id]
+    );
+    if (!rows[0]) return res.status(404).json({ error: "Slug not found." });
+
+    const slug = toClientSlug(await syncedRow(rows[0], { userId: rows[0].user_id }));
+    broadcastAll({ type: "slug-updated", userId: slug.userId, slug });
+    res.json({ slug });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: "Could not update the slug's injury." });
+  }
+});
+
 router.patch("/:id/load", async (req, res) => {
   const id = Number(req.params.id);
   const { blasterId, slot } = req.body || {};
@@ -846,6 +875,9 @@ router.patch("/:id/load", async (req, res) => {
     }
     if (slug.user_id !== req.user.sub && !canEditAsDm(req.user)) {
       return res.status(403).json({ error: "You do not own this slug." });
+    }
+    if (slug.injured) {
+      return res.status(400).json({ error: `${slug.name} is injured and can't be loaded until the DM says it has healed.` });
     }
 
     const blasterResult = await pool.query("SELECT * FROM blasters WHERE id = $1", [blasterId]);

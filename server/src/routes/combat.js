@@ -230,6 +230,7 @@ import {
   DODGE_FAME_BONUS,
   sidestepTarget,
   slugBaseHitAmount,
+  counterInjuryChance,
 } from "../combatRules.js";
 import { evaluateAutoCounter } from "../autoCounter.js";
 import { buildGearSnapshot } from "../outfitRules.js";
@@ -840,6 +841,19 @@ router.post("/encounters/:id/end", requireDmEdit, async (req, res) => {
     for (const slugRow of clearedSlugs) {
       broadcastAll({ type: "slug-updated", userId: slugRow.user_id, slug: toClientSlug(slugRow) });
     }
+
+    // Lost counter-clashes only count within one fight (see
+    // counterInjuryChance): wipe every participant's tally as the fight ends (it was wiped at the start too, for safety). Done on its
+    // own so pod-broken slugs and NPC slugs are covered too; nothing on the
+    // client shows the tally, so there's no broadcast.
+    await pool.query(
+      `UPDATE slugs s SET counter_losses = 0
+       FROM combatants c
+       WHERE c.encounter_id = $1
+         AND (s.user_id = c.ref_user_id OR s.owner_combatant_id = c.id)
+         AND s.counter_losses > 0`,
+      [id]
+    );
 
     const encounter = await loadFullEncounter(id);
     broadcastAll({ type: "encounter-updated", encounter });
@@ -1768,6 +1782,19 @@ router.post("/encounters/:id/start", requireDmEdit, async (req, res) => {
     for (const slugRow of readiedSlugs) {
       broadcastAll({ type: "slug-updated", userId: slugRow.user_id, slug: toClientSlug(slugRow) });
     }
+
+    // Lost counter-clashes only count within one fight (see
+    // counterInjuryChance): wipe every participant's tally as the fight starts (it's wiped again when it ends). Done on its
+    // own so pod-broken slugs and NPC slugs are covered too; nothing on the
+    // client shows the tally, so there's no broadcast.
+    await pool.query(
+      `UPDATE slugs s SET counter_losses = 0
+       FROM combatants c
+       WHERE c.encounter_id = $1
+         AND (s.user_id = c.ref_user_id OR s.owner_combatant_id = c.id)
+         AND s.counter_losses > 0`,
+      [id]
+    );
 
     // The air the fight is fought in is read once more and frozen here: the
     // party may have travelled since the encounter was staged.
@@ -3221,6 +3248,36 @@ async function ejectSlug(slugId) {
     [await slugReturnTurns(current[0]), slugId]
   );
   if (rows[0]) broadcastAll({ type: "slug-updated", userId: rows[0].user_id, slug: toClientSlug(rows[0]) });
+}
+
+// A player's shot slug just lost a counter-clash: bump its counter_losses
+// tally and roll counterInjuryChance against the new count and the clash
+// margin. An injured slug is pulled from its magazine (same as the DM's
+// injured toggle) and its tally starts over. NPC slugs (no user_id) are never
+// tallied. Returns the log sentences for whatever got hurt, or "".
+async function rollCounterInjuries(slugIds, margin) {
+  const notes = [];
+  for (const id of (slugIds || []).filter((x) => x != null)) {
+    const { rows } = await pool.query(
+      "UPDATE slugs SET counter_losses = counter_losses + 1 WHERE id = $1 AND user_id IS NOT NULL AND NOT injured RETURNING *",
+      [id]
+    );
+    const row = rows[0];
+    if (!row) continue;
+    const chance = counterInjuryChance(row.counter_losses, margin);
+    const pct = Math.round(chance * 1000) / 10;
+    let updated = row;
+    if (Math.random() < chance) {
+      const { rows: hurt } = await pool.query(
+        "UPDATE slugs SET injured = true, counter_losses = 0, equipped_blaster_id = NULL, magazine_slot = NULL WHERE id = $1 RETURNING *",
+        [id]
+      );
+      updated = hurt[0] ?? row;
+      notes.push(`${row.name} is injured by the counter (${pct}% chance) and is out of the magazine until the DM heals it.`);
+    }
+    broadcastAll({ type: "slug-updated", userId: updated.user_id, slug: toClientSlug(updated) });
+  }
+  return notes.join(" ");
 }
 
 // Called exactly when a slug actually flies -- the shooter's own shot, or a
@@ -6492,6 +6549,10 @@ async function resolveCounterOffer(id, chosenSlugId, reactedAt = Date.now()) {
         countered: true,
       });
       log = `${offer.targetName}'s ${counterSlugRow.name} reflects the shot back at ${offer.attackerName}! ${hitLog}`;
+      // A beaten shot slug may come back hurt -- odds grow with every
+      // counter it has lost this fight, and with the margin.
+      const injuryLog = await rollCounterInjuries(shotSlugIds(offer.slug), clashMargin);
+      if (injuryLog) log += ` ${injuryLog}`;
       // Speedstinger as the counter slug: the reflected shot doesn't just
       // hit the attacker, it caroms off them on to another nearby enemy --
       // its own independent counter-clash, owned by the defender. This is a

@@ -1092,6 +1092,17 @@ export async function initSchema() {
     ALTER TABLE slugs ADD COLUMN IF NOT EXISTS mega_morph_allowed BOOLEAN NOT NULL DEFAULT false;
   `);
 
+  // DM-set per slug instance: an injured slug can't sit in a blaster magazine
+  // until the DM marks it healed again (see PATCH /api/slugs/:id/injured).
+  await pool.query(`
+    ALTER TABLE slugs ADD COLUMN IF NOT EXISTS injured BOOLEAN NOT NULL DEFAULT false;
+  `);
+  // Counter-clashes this slug has lost in the current fight (wiped at combat
+  // start and end, and when injured/healed) -- drives counterInjuryChance.
+  await pool.query(`
+    ALTER TABLE slugs ADD COLUMN IF NOT EXISTS counter_losses INTEGER NOT NULL DEFAULT 0;
+  `);
+
   await pool.query(`
     CREATE TABLE IF NOT EXISTS mod_templates (
       id SERIAL PRIMARY KEY,

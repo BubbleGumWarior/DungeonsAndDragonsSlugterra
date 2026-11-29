@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 // Web Audio plumbing for party voice chat (VoiceChatContext.jsx owns the
 // lifecycle). One AudioContext is shared by playback and the speaking-level
@@ -42,6 +42,23 @@ export function createVoiceAudioGraph(outputDeviceId) {
   }
   if (outputDeviceId) setOutputDevice(outputDeviceId);
 
+  // Every remote voice plays through this one context, so if it stops
+  // running the listener hears nobody while video carries on as normal.
+  // iOS/iPadOS Safari "interrupts" it when the mic opens (the audio session
+  // switches to play-and-record) and browsers can suspend it under autoplay
+  // rules. Try to restart it whenever that happens, and on the next tap or
+  // key press, which every browser accepts as permission to start audio.
+  let closed = false;
+  const wake = () => {
+    if (!closed && ctx.state !== "running" && ctx.state !== "closed") ctx.resume().catch(() => {});
+  };
+  ctx.addEventListener?.("statechange", () => {
+    if (ctx.state !== "running") console.warn(`[voice] playback AudioContext is ${ctx.state}, trying to resume`);
+    wake();
+  });
+  const gestureEvents = ["pointerdown", "keydown", "touchend"];
+  gestureEvents.forEach((name) => document.addEventListener(name, wake, true));
+
   return {
     ctx,
     setOutputDevice,
@@ -66,6 +83,8 @@ export function createVoiceAudioGraph(outputDeviceId) {
       };
     },
     close() {
+      closed = true;
+      gestureEvents.forEach((name) => document.removeEventListener(name, wake, true));
       limiter.disconnect();
       ctx.close().catch(() => {});
     },
@@ -99,6 +118,21 @@ export const loadOutputDeviceId = () => readPref(OUTPUT_KEY);
 export const saveInputDeviceId = (id) => writePref(INPUT_KEY, id);
 export const saveOutputDeviceId = (id) => writePref(OUTPUT_KEY, id);
 
+// Settings' mic test lives outside VoiceChatProvider, so a mic or speaker
+// picked there is announced on window; the provider adopts it (updating the
+// Voice panel's picker and switching a live call over). Mirrors voiceVideo.js's
+// camera one.
+export const INPUT_DEVICE_EVENT = "voice-input-device";
+export const OUTPUT_DEVICE_EVENT = "voice-output-device";
+export function chooseInputDevice(id) {
+  saveInputDeviceId(id);
+  window.dispatchEvent(new CustomEvent(INPUT_DEVICE_EVENT, { detail: id || "" }));
+}
+export function chooseOutputDevice(id) {
+  saveOutputDeviceId(id);
+  window.dispatchEvent(new CustomEvent(OUTPUT_DEVICE_EVENT, { detail: id || "" }));
+}
+
 // Same constraints the call itself uses, optionally pinned to a chosen mic.
 // `ideal` (not `exact`) so an unplugged headset falls back to the default mic
 // instead of failing the join outright. With `noiseCancel` the browser's own
@@ -118,9 +152,13 @@ export function micConstraints(deviceId, { noiseCancel = false } = {}) {
 
 // Mics and speakers for the picker. Browsers only reveal device *labels*
 // once mic permission has been granted, so before the first join the lists
-// can come back unlabeled -- `labeled` lets the UI say so.
+// can come back unlabeled -- `labeled` lets the UI say so. Camera labels are
+// gated on camera permission separately (`camerasLabeled`); call `refresh`
+// after opening a stream, since granting permission doesn't always fire
+// devicechange.
 export function useAudioDevices() {
-  const [devices, setDevices] = useState({ inputs: [], outputs: [], cameras: [], labeled: false });
+  const [devices, setDevices] = useState({ inputs: [], outputs: [], cameras: [], labeled: false, camerasLabeled: false });
+  const refreshRef = useRef(() => {});
 
   useEffect(() => {
     if (!navigator.mediaDevices?.enumerateDevices) return undefined;
@@ -133,19 +171,28 @@ export function useAudioDevices() {
         const inputs = all.filter((d) => d.kind === "audioinput");
         const outputs = all.filter((d) => d.kind === "audiooutput");
         const cameras = all.filter((d) => d.kind === "videoinput");
-        setDevices({ inputs, outputs, cameras, labeled: inputs.some((d) => d.label) });
+        setDevices({
+          inputs,
+          outputs,
+          cameras,
+          labeled: inputs.some((d) => d.label),
+          camerasLabeled: cameras.some((d) => d.label),
+        });
       } catch {
         // No device list: the picker just stays empty/hidden.
       }
     }
 
+    refreshRef.current = refresh;
     refresh();
     navigator.mediaDevices.addEventListener?.("devicechange", refresh);
     return () => {
       cancelled = true;
+      refreshRef.current = () => {};
       navigator.mediaDevices.removeEventListener?.("devicechange", refresh);
     };
   }, []);
 
-  return devices;
+  const refresh = useCallback(() => refreshRef.current(), []);
+  return { ...devices, refresh };
 }

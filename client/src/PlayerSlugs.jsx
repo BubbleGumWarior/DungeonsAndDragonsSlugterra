@@ -207,6 +207,11 @@ export default function PlayerSlugs() {
     if (!activeWeapon) return;
     const slugId = Number(e.dataTransfer.getData("text/plain"));
     if (!Number.isInteger(slugId)) return;
+    const dragged = slugs.find((s) => s.id === slugId);
+    if (dragged?.injured) {
+      setError(`${dragged.name} is injured and can't be loaded until the DM says it has healed.`);
+      return;
+    }
     const occupant = slugs.find((s) => s.equippedBlasterId === activeWeapon.id && s.magazineSlot === slot);
     if (occupant && occupant.id === slugId) return;
     loadSlug(slugId, activeWeapon.id, slot, occupant ? occupant.id : null);
@@ -303,6 +308,8 @@ export default function PlayerSlugs() {
         <div className="player-slugs-grid">
           {slugs.map((slug) => {
             const isLoaded = slug.equippedBlasterId != null;
+            // Injured slugs stay out of the magazine until the DM heals them.
+            const canDrag = !isLoaded && !slug.injured;
             const isSelected =
               isLoaded &&
               activeWeapon &&
@@ -312,10 +319,11 @@ export default function PlayerSlugs() {
             return (
               <div
                 key={slug.id}
-                className={`slug-loadout-item ${isSelected ? "slug-loadout-item--selected" : ""} ${isLoaded ? "slug-loadout-item--loaded" : "slug-loadout-item--draggable"}`}
-                draggable={!isLoaded}
+                className={`slug-loadout-item ${isSelected ? "slug-loadout-item--selected" : ""} ${isLoaded ? "slug-loadout-item--loaded" : canDrag ? "slug-loadout-item--draggable" : ""}`}
+                draggable={canDrag}
+                title={slug.injured ? `${slug.name} is injured -- it can't be loaded until the DM heals it.` : undefined}
                 onDragStart={
-                  !isLoaded
+                  canDrag
                     ? (e) => {
                         e.dataTransfer.setData("text/plain", String(slug.id));
                         e.dataTransfer.effectAllowed = "move";

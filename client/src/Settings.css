@@ -419,6 +419,27 @@
   color: var(--gold-dim);
 }
 
+/* Mic + speaker pickers above the mic test; they also set the call's devices. */
+.settings-audio-devices {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.settings-audio-devices-row {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 8px 12px;
+}
+
+/* The camera picker sits above the Test button; it also sets the call's camera. */
+.camera-check-source {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  margin-bottom: 2px;
+}
+
 .camera-check-stats {
   display: grid;
   grid-template-columns: 1fr 1fr;

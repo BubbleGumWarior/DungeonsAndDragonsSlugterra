@@ -895,7 +895,7 @@ export function dualComboKey(typeA, typeB) {
 
 // Slug row keys that are booleans but NOT ability flags -- left alone when a
 // fused slug ORs its two slugs' flags together.
-const NON_FLAG_BOOLEANS = new Set(["loaded", "mega_morph_allowed"]);
+const NON_FLAG_BOOLEANS = new Set(["loaded", "mega_morph_allowed", "injured"]);
 
 // A shot's element(s): one for a normal slug, two for a fused dual shot.
 export function slugHasType(slug, type) {
@@ -2017,6 +2017,38 @@ export const MARK_SPLASH_FRACTION = 0.25;
 // uncountered hit) -- see clash_tripled in routes/combat.js's
 // resolveCounterOffer.
 export const CLASH_TRIPLE_MULTIPLIER = 3;
+
+// ---- Counter injuries ---------------------------------------------------
+//
+// A player's shot slug that loses a counter-clash (the counter's power beat
+// its defense outright) may come back injured -- see the DM injured toggle,
+// PATCH /api/slugs/:id/injured. Each loss bumps the slug's counter_losses
+// tally (wiped when a fight starts and again when it ends, and once the slug
+// is injured or healed), and the odds climb with it:
+//   1st loss: 1%, flat, however hard the counter hit
+//   2nd: 7%   3rd: 50%   then the chance of staying healthy halves each
+//   time -- 4th 75%, 5th 87.5%, 6th 93.75%... (capped at 99%)
+// From the 2nd loss on, a harder counter makes it worse: the margin (counter
+// power minus the shot's defense) past COUNTER_INJURY_EASY_MARGIN raises the
+// "stays healthy" odds to a higher power, so a narrow loss rolls exactly the
+// numbers above and a crushing one far more.
+export const COUNTER_INJURY_FIRST_CHANCE = 0.01;
+export const COUNTER_INJURY_BASE_CHANCES = [0.01, 0.07, 0.5]; // losses 1..3
+export const COUNTER_INJURY_EASY_MARGIN = 2;
+export const COUNTER_INJURY_MARGIN_STEP = 0.25;
+export const COUNTER_INJURY_MAX_SEVERITY = 3;
+export const COUNTER_INJURY_MAX_CHANCE = 0.99;
+
+export function counterInjuryChance(lossCount, margin = 0) {
+  const n = Math.max(1, Math.floor(lossCount));
+  if (n === 1) return COUNTER_INJURY_FIRST_CHANCE;
+  const base = n <= COUNTER_INJURY_BASE_CHANCES.length ? COUNTER_INJURY_BASE_CHANCES[n - 1] : 1 - 0.5 ** (n - 2);
+  const severity = Math.min(
+    COUNTER_INJURY_MAX_SEVERITY,
+    1 + Math.max(0, (Number(margin) || 0) - COUNTER_INJURY_EASY_MARGIN) * COUNTER_INJURY_MARGIN_STEP
+  );
+  return Math.min(COUNTER_INJURY_MAX_CHANCE, 1 - (1 - base) ** severity);
+}
 
 // -- Thornlash: not a circular AOE Blast -- the shot travels to its target
 // as an ordinary hit (full clashPower), then a cone of spikes fans out

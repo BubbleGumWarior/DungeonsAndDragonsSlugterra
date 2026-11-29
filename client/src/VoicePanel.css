@@ -298,7 +298,7 @@
 .voice-device-field {
   display: flex;
   flex-direction: column;
-  gap: 3px;
+  gap: 5px;
   min-width: 0;
 }
 
@@ -310,10 +310,199 @@
   color: var(--ink-dim);
 }
 
-.voice-device-field select {
+/* Device dropdown (DeviceSelect.jsx): the app's charcoal field with a gold
+   focus, a leading icon naming the device kind, and a drawn caret. The
+   icons sit over the select and pass clicks through to it. */
+.device-select {
+  position: relative;
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+
+.device-select-icon,
+.device-select-caret {
+  position: absolute;
+  top: 50%;
+  translate: 0 -50%;
+  pointer-events: none;
+  transition: color 0.15s var(--ease-out);
+}
+
+.device-select-icon {
+  left: 11px;
+  width: 15px;
+  height: 15px;
+  color: var(--gold-dim);
+}
+
+.device-select-caret {
+  right: 9px;
+  width: 13px;
+  height: 13px;
+  color: var(--ink-dim);
+}
+
+.device-select-input {
+  appearance: none;
   width: 100%;
   min-width: 0;
+  min-height: 36px;
+  padding: 0 30px 0 34px;
+  background: var(--charcoal-950);
+  border: 1px solid var(--charcoal-600);
+  border-radius: 8px;
+  color: var(--ink);
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
   text-overflow: ellipsis;
+  cursor: pointer;
+  outline: none;
+  transition:
+    border-color 0.15s var(--ease-out),
+    background-color 0.15s var(--ease-out),
+    box-shadow 0.15s var(--ease-out);
+}
+
+.device-select-input:hover:not(:disabled) {
+  border-color: var(--gold-dim);
+  background: var(--charcoal-900);
+}
+
+/* :open sits in a forgiving :is() so browsers without it keep the ring. */
+.device-select-input:is(:focus-visible, :open) {
+  border-color: var(--gold);
+  box-shadow: 0 0 0 3px rgba(201, 162, 75, 0.18);
+}
+
+.device-select:has(.device-select-input:is(:hover, :focus-visible, :open):not(:disabled)) .device-select-icon {
+  color: var(--gold);
+}
+
+.device-select:has(.device-select-input:is(:hover, :focus-visible, :open):not(:disabled)) .device-select-caret {
+  color: var(--ink);
+}
+
+.device-select-input:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
+/* Native popup fallback (Firefox, Safari): at least keep it dark. */
+.device-select-input option {
+  background: var(--charcoal-900);
+  color: var(--ink);
+}
+
+/* Chromium's customizable select: the open list gets the same dark, gold-
+   accented treatment instead of the OS menu. */
+@supports (appearance: base-select) {
+  .device-select-input,
+  .device-select-input::picker(select) {
+    appearance: base-select;
+  }
+
+  .device-select-input {
+    display: flex;
+    align-items: center;
+  }
+
+  /* DeviceSelect.jsx's closed face: fills the field so a long device name
+     ellipsizes before the caret. */
+  .device-select-face {
+    all: unset;
+    display: block;
+    flex: 1;
+    min-width: 0;
+  }
+
+  .device-select-face selectedcontent {
+    display: block;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .device-select-input::picker-icon {
+    display: none;
+  }
+
+  .device-select-input::picker(select) {
+    margin-block: 6px;
+    padding: 4px;
+    min-inline-size: anchor-size(self-inline);
+    max-inline-size: min(380px, calc(100vw - 24px));
+    max-block-size: 280px;
+    overflow-x: hidden;
+    background: var(--charcoal-900);
+    border: 1px solid var(--charcoal-600);
+    border-radius: 10px;
+    box-shadow:
+      0 14px 32px -10px rgba(0, 0, 0, 0.7),
+      0 3px 8px rgba(0, 0, 0, 0.35);
+    scrollbar-width: thin;
+    scrollbar-color: var(--charcoal-600) transparent;
+    opacity: 1;
+    translate: 0 0;
+    transition:
+      opacity 0.16s var(--ease-out),
+      translate 0.16s var(--ease-out),
+      display 0.16s allow-discrete,
+      overlay 0.16s allow-discrete;
+  }
+
+  .device-select-input:not(:open)::picker(select) {
+    opacity: 0;
+    translate: 0 -4px;
+  }
+
+  @starting-style {
+    .device-select-input:open::picker(select) {
+      opacity: 0;
+      translate: 0 -4px;
+    }
+  }
+
+  .device-select-input option {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 10px;
+    border-radius: 6px;
+    background: transparent;
+    color: var(--ink-dim);
+    font-size: 13px;
+    font-weight: 600;
+    line-height: 1.35;
+    /* Long device names wrap in the open list instead of scrolling it. */
+    white-space: normal;
+    overflow-wrap: anywhere;
+    cursor: pointer;
+    transition:
+      background-color 0.12s var(--ease-out),
+      color 0.12s var(--ease-out);
+  }
+
+  .device-select-input option:hover,
+  .device-select-input option:focus-visible {
+    background: var(--charcoal-800);
+    color: var(--ink);
+    outline: none;
+  }
+
+  .device-select-input option:checked {
+    color: var(--gold-soft);
+  }
+
+  .device-select-input option::checkmark {
+    order: 1;
+    margin-left: auto;
+    padding-left: 6px;
+    color: var(--gold);
+  }
 }
 
 .voice-device-hint {

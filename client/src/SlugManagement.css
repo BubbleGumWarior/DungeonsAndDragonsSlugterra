@@ -248,6 +248,44 @@
   filter: brightness(1.08);
 }
 
+/* DM-only per-slug injured toggle (player roster cards). */
+.slug-management-injured-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  border: 1px solid var(--charcoal-600);
+  background: transparent;
+  color: var(--ink-dim);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  cursor: pointer;
+  transition: background 0.15s var(--ease-out), border-color 0.15s var(--ease-out), color 0.15s var(--ease-out);
+}
+
+.slug-management-injured-toggle svg {
+  width: 13px;
+  height: 13px;
+}
+
+.slug-management-injured-toggle:hover {
+  border-color: var(--danger);
+  color: var(--danger);
+}
+
+.slug-management-injured-toggle--on {
+  border-color: transparent;
+  color: #2a0d0a;
+  background: var(--danger);
+}
+
+.slug-management-injured-toggle--on:hover {
+  color: #2a0d0a;
+  filter: brightness(1.08);
+}
+
 /* DM food control: - [ 45 ]% + Hungry. Colour follows the food state, and the
    state word always rides along. */
 .dm-food {
