@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { ArrowsCounterClockwiseIcon, LightningIcon, LightningSlashIcon, PackageIcon, TargetIcon } from "@phosphor-icons/react";
-import { typeColor, loyaltyClashModifier } from "./slugData.js";
+import { typeColor, loyaltyClashModifier, slugLabel, FRACTURE_POWER_PER_STACK, FRACTURE_UNLOAD_PER_STACK, SIMMER_MAX_HEAT, SIMMER_POWER_PER_HEAT, SIMMER_BLAST_HEAT } from "./slugData.js";
 import EnergyPips from "./EnergyPips.jsx";
 import LoyaltyMeter from "./LoyaltyMeter.jsx";
 import "./Panel.css";
@@ -54,7 +54,7 @@ function useSlugTip(slug, note) {
           role="tooltip"
         >
           <div className="combat-slug-tip-head">
-            <span className="combat-slug-tip-name">{slug.name}</span>
+            <span className="combat-slug-tip-name">{slugLabel(slug)}</span>
             <span className="combat-slug-tip-type">{slug.type}</span>
           </div>
           <div className="combat-slug-tip-label">Velocity Ability</div>
@@ -90,7 +90,7 @@ function HolsteredSlug({ slug: s }) {
     <li className="combat-holstered-slug" style={{ "--type-color": typeColor(s.type) }} {...bind}>
       <span className="combat-holstered-dot" aria-hidden="true" />
       <span className="combat-holstered-text">
-        <span className="combat-holstered-name">{s.name}</span>
+        <span className="combat-holstered-name">{slugLabel(s)}</span>
         <span className="combat-holstered-type">{s.type}</span>
       </span>
       <span className={`combat-holstered-state combat-holstered-state--${state.key}`}>{state.label}</span>
@@ -201,6 +201,11 @@ export default function CombatSlugPanel({
             const loyaltyMod = loyaltyClashModifier(s.loyaltyTier);
             const loyaltyModLabel = loyaltyMod > 0 ? `+${loyaltyMod}` : `${loyaltyMod}`;
             const loyaltyModClass = `combat-slug-panel-card-loyalty-mod combat-slug-panel-card-loyalty-mod--${loyaltyMod > 0 ? "positive" : "negative"}`;
+            // Fracture stacks add to every slug's power; the fracture slug itself
+            // gets the bigger bonus for spending them on an enemy.
+            const fractureStacks = Number(actingCombatant.statusEffects?.fracture?.stacks) || 0;
+            const fractureBonus = fractureStacks * (s.fracture ? FRACTURE_UNLOAD_PER_STACK : FRACTURE_POWER_PER_STACK);
+            const heat = s.simmer ? Number(actingCombatant.statusEffects?.simmer?.[s.id]) || 0 : 0;
             const stateNote = onCooldown
               ? `Returns to hand in ${cooldown} more turn${cooldown === 1 ? "" : "s"}`
               : noPods
@@ -225,7 +230,7 @@ export default function CombatSlugPanel({
                   {slugHotkey(s) != null && slugHotkey(s) <= 9 && (
                     <span className="combat-slug-panel-card-key">{slugHotkey(s)}</span>
                   )}
-                  <span className="combat-slug-panel-card-name">{s.name}</span>
+                  <span className="combat-slug-panel-card-name">{slugLabel(s)}</span>
                   <span
                     className="combat-slug-panel-card-ap"
                     title={
@@ -243,6 +248,19 @@ export default function CombatSlugPanel({
                   <span>
                     PWR {s.clashPower}
                     {loyaltyMod !== 0 && <span className={loyaltyModClass}>{loyaltyModLabel}</span>}
+                    {fractureBonus > 0 && (
+                      <span
+                        className="combat-slug-panel-card-fracture-mod"
+                        title={s.fracture ? `Spends ${fractureStacks} Fracture stacks when fired at an enemy` : `${fractureStacks} Fracture stacks`}
+                      >
+                        +{fractureBonus}
+                      </span>
+                    )}
+                    {heat > 0 && (
+                      <span className="combat-slug-panel-card-heat-mod" title={`${heat} Heat`}>
+                        +{heat * SIMMER_POWER_PER_HEAT}
+                      </span>
+                    )}
                   </span>
                   <span>
                     DEF {s.clashDefense}
@@ -250,6 +268,18 @@ export default function CombatSlugPanel({
                   </span>
                 </div>
                 <EnergyPips pips={s.energyPips} size="sm" />
+                {s.simmer && (
+                  <div className={`combat-slug-panel-card-heat ${heat >= SIMMER_MAX_HEAT ? "combat-slug-panel-card-heat--boiling" : ""}`}>
+                    <span className="combat-slug-panel-card-heat-pips" aria-hidden="true">
+                      {Array.from({ length: SIMMER_MAX_HEAT }, (_, n) => (
+                        <i key={n} className={n < heat ? "is-lit" : ""} />
+                      ))}
+                    </span>
+                    <span>
+                      {heat >= SIMMER_MAX_HEAT ? "Fire now or it boils over" : `Heat ${heat}/${SIMMER_MAX_HEAT}${heat >= SIMMER_BLAST_HEAT ? " · bursts" : ""}`}
+                    </span>
+                  </div>
+                )}
                 {typeof s.loyaltyFill === "number" && s.userId != null && (
                   <div className="combat-slug-panel-card-loyalty">
                     <LoyaltyMeter fill={s.loyaltyFill} tier={s.loyaltyTier} compact />
@@ -296,7 +326,7 @@ export default function CombatSlugPanel({
             );
           })
         )}
-        {armedSlugId && <p className="combat-slug-panel-hint">Click an enemy token on the map to fire.</p>}
+        {armedSlugId && <p className="combat-slug-panel-hint">Click anywhere on the map to fire.</p>}
       </div>
     </div>
   );

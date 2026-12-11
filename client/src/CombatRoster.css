@@ -245,6 +245,11 @@
   color: #e08a3c;
 }
 
+/* Hearth: warmth lent by a Simmer in the character's collection. */
+.combat-roster-effect--hearth {
+  color: #ffb870;
+}
+
 .combat-roster-effect--bleed {
   color: #d9374f;
 }

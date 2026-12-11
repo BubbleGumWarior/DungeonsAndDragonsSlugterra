@@ -31,6 +31,17 @@ const SLUGS = {
   Tazerling: { type: "Electricity", note: "a plain Electricity bolt, then its chain arc to B -- also lightning now", arc: true, flags: {} },
   Speedstinger: { type: "Metal", note: "steel streak, 3 bounces, NO windup after the first", ricochet: true, flags: { ricochet: true } },
   "Speedstinger (old)": { type: "Metal", note: "old behaviour: windup again on every bounce", ricochet: true, old: true, flags: { ricochet: true } },
+  "Vitrel (0 stacks)": { type: "Unique", note: "a plain glass shard", fracture: 0, flags: {} },
+  "Vitrel (1 stack)": { type: "Unique", note: "one splinter fuses: cracks and trails", fracture: 1, flags: {} },
+  "Vitrel (2 stacks)": { type: "Unique", note: "two: fins and a refracted trail", fracture: 2, flags: {} },
+  "Vitrel (3 stacks)": { type: "Unique", note: "three: bladed lance, shattering impact", fracture: 3, flags: {} },
+  "Simmer (0 Heat)": { type: "Fire", note: "a cold coal trailing smoke", simmer: 0, flags: {} },
+  "Simmer (1 Heat)": { type: "Fire", note: "catches: short flame and a spark", simmer: 1, flags: {} },
+  "Simmer (2 Heat)": { type: "Fire", note: "fireball with two tails", simmer: 2, flags: {} },
+  "Simmer (3 Heat)": { type: "Fire", note: "rolling boil, blast armed", simmer: 3, flags: {} },
+  "Simmer (4 Heat)": { type: "Fire", note: "molten rock", simmer: 4, flags: {} },
+  "Simmer (5 Heat)": { type: "Fire", note: "white heat and eruption", simmer: 5, flags: {} },
+  "Simmer counter (5 Heat)": { type: "Metal", note: "a 5 Heat Simmer fired as the counter wins the clash and is thrown back", counterSimmer: 5, flags: {} },
   "Standard bolt": { type: "Fire", note: "for comparison", flags: {} },
   "Bladier (through a wall)": { type: "Metal", note: "a wall is in its path: the bolt throws a small knife that cuts the wall open before the bolt passes through", dagger: true, wall: true, flags: { dagger: true } },
   "Bladier (no wall)": { type: "Metal", note: "no wall in the way: nothing is thrown, just the ordinary Metal bolt", dagger: true, flags: { dagger: true } },
@@ -99,11 +110,13 @@ function App() {
       outcome: null,
       preMissed: false,
       expectHit: true,
-      aoe: false,
+      aoe: (def.simmer ?? 0) >= 3,
       aoeScale: 1,
       mega,
       split: false,
       secondaryType: null,
+      fracture: def.fracture ?? null,
+      simmer: def.simmer ?? null,
       helix: Boolean(def.flags.helix),
       pounce: Boolean(def.flags.pounce),
       timeSkip: Boolean(def.flags.timeSkip),
@@ -126,7 +139,18 @@ function App() {
       later(() => applyWalls([{ id: 20, x1: x, y1: 220, x2: x, y2: 330, source: "dm" }, { id: 21, x1: x, y1: 370, x2: x, y2: 480, source: "dm" }]), hitMs);
     }
     // The real server reveals the outcome a moment after launch.
-    later(() => setShots((s) => s.map((x) => (x.id === id ? { ...x, outcome: "hit" } : x))), 60);
+    const countered =
+      def.counterSimmer == null
+        ? { outcome: "hit" }
+        : {
+            outcome: "defender-wins",
+            countered: true,
+            counterSlugType: "Fire",
+            counterSimmer: def.counterSimmer,
+            counterAtMs: Math.round(ms * 0.3),
+            clashPoint: { x: from.x + (to.x - from.x) * 0.6, y: from.y + (to.y - from.y) * 0.6 },
+          };
+    later(() => setShots((s) => s.map((x) => (x.id === id ? { ...x, ...countered } : x))), 60);
     later(() => {
       setFlash((f) => ({ ...f, [to.id]: Date.now() }));
       later(() => setFlash((f) => ({ ...f, [to.id]: 0 })), 350);

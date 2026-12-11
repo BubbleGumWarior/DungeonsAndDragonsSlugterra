@@ -191,6 +191,8 @@ async function main() {
       timeSkip: toBool(r[col("Time Skip")]),
       lightningStrike: toBool(r[col("Lightning Strike")]),
       daggerThrow: toBool(r[col("Dagger Throw")]),
+      fracture: toBool(r[col("Fracture")]),
+      simmer: toBool(r[col("Simmer")]),
       protoformImage,
       velocityImage,
     });

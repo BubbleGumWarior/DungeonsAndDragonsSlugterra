@@ -73,7 +73,7 @@ function HuntCard({ hunt, token, queueCount, onResolvedLocally }) {
           disabled={Boolean(busy)}
         >
           <CheckIcon weight="bold" />
-          {busy === "approve" ? "Giving…" : "Approve &amp; give"}
+          {busy === "approve" ? "Giving…" : "Approve & give"}
         </button>
         <button
           type="button"

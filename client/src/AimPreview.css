@@ -1,0 +1,76 @@
+/* The aiming layer for an armed Attack (see AimPreview.jsx). Tinted with the
+   slug's element colour; shove arrows are drawn in ink so they read over any map. */
+.aim-preview {
+  --aim-color: var(--gold);
+}
+
+.aim-preview-line {
+  vector-effect: non-scaling-stroke;
+  stroke: var(--aim-color);
+  stroke-opacity: 0.55;
+  stroke-width: 1.5;
+  stroke-dasharray: 2 6;
+  stroke-linecap: round;
+}
+
+.aim-preview-blast,
+.aim-preview-patch {
+  vector-effect: non-scaling-stroke;
+  fill: var(--aim-color);
+  stroke: var(--aim-color);
+  stroke-width: 1.5;
+}
+
+.aim-preview-blast {
+  fill-opacity: 0.14;
+  stroke-opacity: 0.9;
+}
+
+.aim-preview-patch {
+  fill-opacity: 0.07;
+  stroke-opacity: 0.6;
+  stroke-dasharray: 8 6;
+}
+
+.aim-preview-hit {
+  vector-effect: non-scaling-stroke;
+  fill: none;
+  stroke: var(--aim-color);
+  stroke-width: 2.5;
+}
+
+.aim-preview-point {
+  vector-effect: non-scaling-stroke;
+  fill: var(--ink);
+  stroke: var(--charcoal-950);
+  stroke-width: 1.5;
+}
+
+.aim-preview-cross {
+  vector-effect: non-scaling-stroke;
+  fill: none;
+  stroke: var(--ink);
+  stroke-width: 2.5;
+  stroke-linecap: round;
+}
+
+.aim-preview-shove line {
+  vector-effect: non-scaling-stroke;
+  stroke: var(--ink);
+  stroke-width: 3;
+  stroke-linecap: round;
+}
+
+.aim-preview-shove polygon {
+  fill: var(--ink);
+}
+
+.aim-preview-label {
+  text-anchor: middle;
+  font-weight: 700;
+  fill: var(--ink);
+  stroke: rgba(0, 0, 0, 0.85);
+  paint-order: stroke;
+  stroke-linejoin: round;
+  user-select: none;
+}

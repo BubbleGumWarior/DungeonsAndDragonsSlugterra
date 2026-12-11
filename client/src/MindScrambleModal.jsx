@@ -1,6 +1,7 @@
 import { ArrowsLeftRightIcon, MoonIcon, HourglassIcon, LightningIcon, EyeIcon } from "@phosphor-icons/react";
 import "./SlugManagement.css";
 import "./SlugActionModal.css";
+import { slugLabel } from "./slugData.js";
 
 // Perplexus's mind_scramble: which effect to arm this shot with. The server
 // re-validates against whichever pool actually applies once it knows the
@@ -43,7 +44,7 @@ export default function MindScrambleModal({ slug, onPick, onClose }) {
   return (
     <div className="slug-modal-backdrop" onClick={onClose}>
       <div className="slug-modal slug-action-modal" onClick={(e) => e.stopPropagation()}>
-        <h2>{slug.name}</h2>
+        <h2>{slugLabel(slug)}</h2>
         <p className="slug-action-modal-hint">
           Pick which effect to scramble into whoever this hits -- an enemy gets one of 3 debuffs, yourself gets one of 2 buffs.
         </p>

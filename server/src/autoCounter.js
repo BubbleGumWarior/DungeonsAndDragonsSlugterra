@@ -9,6 +9,8 @@
 // best option beats doing nothing by AUTO_COUNTER_MIN_GAIN -- so a grunt
 // won't burn AP and a slug into a clash it can't win, but will jump on a
 // counter that reflects the shot or a dodge that likely saves a lethal hit.
+// With `dodgeFallback` (how the DM's NPCs play) a defender with nothing worth
+// doing still tries to dodge whenever the dive can succeed at all.
 //
 // Pure: no DB, no randomness except the optional reaction-delay jitter, so
 // every number here is unit-testable.
@@ -19,6 +21,7 @@ import {
   slugHasType,
   splitRiderDamage,
   adaptStacksOn,
+  fractureDamageBonus,
   CLASH_TRIPLE_MULTIPLIER,
   METAL_UNCOUNTERED_MULTIPLIER,
   SHOT_SLOW_PHASE_MS,
@@ -70,7 +73,8 @@ const hpOf = (c) => c?.current_grit ?? c?.current_structure ?? 0;
 // Grit a hit of `amount` takes off `defender` -- a mounted rider's mecha soaks
 // 75% of it (see absorbRiderDamage).
 function gritLossFor(defender, amount) {
-  return defender?.mounted_on != null ? splitRiderDamage(amount).rider : amount;
+  const reaching = defender?.mounted_on != null ? splitRiderDamage(amount).rider : amount;
+  return reaching > 0 ? reaching + fractureDamageBonus(defender?.status_effects) : reaching;
 }
 
 // P(d20 + acrobaticsMod > attackTotal) -- Dodge is an opposed roll where a tie
@@ -115,6 +119,7 @@ export function autoCounterDelayMs({ windowMs, dexMod = 0, forCounter, rand = Ma
  * @param {object} p.defender     defender's combatant row (current_grit, current_ap, data.dexMod...)
  * @param {object[]} p.counters   eligible counter slug rows (findEligibleCounterSlugs)
  * @param {boolean} p.canDodge    Dodge is available (AP + acrobatics)
+ * @param {boolean} [p.dodgeFallback] try a dodge even when the forecast says it isn't worth the AP
  * @param {number} p.acrobaticsMod
  * @param {number} p.windowMs     the shot's reaction window
  * @param {object} p.attackRoll   { attackTotal, roll, dc } already rolled at launch -- only the
@@ -122,7 +127,7 @@ export function autoCounterDelayMs({ windowMs, dexMod = 0, forCounter, rand = Ma
  *                                used, so the NPC reasons from skill rather than peeking at the die
  * @returns {{action:"counter"|"dodge"|"none", slugId?:number, delayMs?:number, swing:number, baseline:number, reason:string}}
  */
-export function evaluateAutoCounter({ incoming, attacker, defender, counters, canDodge, acrobaticsMod = 0, windowMs, attackRoll, rand = Math.random }) {
+export function evaluateAutoCounter({ incoming, attacker, defender, counters, canDodge, dodgeFallback = false, acrobaticsMod = 0, windowMs, attackRoll, rand = Math.random }) {
   const defenderHp = hpOf(defender);
   const attackerHp = hpOf(attacker);
   const ambushed = Boolean(incoming.ambush_tripled && attacker?.status_effects?.invisible);
@@ -164,7 +169,7 @@ export function evaluateAutoCounter({ incoming, attacker, defender, counters, ca
       if (outcome === "defender-wins") {
         // Reflected: the counter hits the attacker, the incoming slug is knocked away.
         const reflected = slugBaseHitAmount({ ...c, clash_power: c.clash_power * counterMult });
-        const dealt = harm(reflected, attackerHp) + slugRiderCount(c) * AUTO_COUNTER_RIDER_HARM;
+        const dealt = harm(gritLossFor(attacker, reflected), attackerHp) + slugRiderCount(c) * AUTO_COUNTER_RIDER_HARM;
         swing = dealt - cost;
         label = `reflects for ${reflected}`;
       } else if (outcome === "attacker-wins") {
@@ -188,18 +193,25 @@ export function evaluateAutoCounter({ incoming, attacker, defender, counters, ca
     const p = expectedDodgeChance(acrobaticsMod, (attackRoll?.attackTotal ?? 0) - (attackRoll?.roll ?? 0), attackRoll?.dc ?? 10);
     options.push({
       action: "dodge",
+      chance: p,
       swing: -(1 - p) * uncounteredHarm - DODGE_AP_COST * AUTO_COUNTER_AP_VALUE,
       label: `dodge (${Math.round(p * 100)}% to clear)`,
     });
   }
 
-  const best = options.sort((a, b) => b.swing - a.swing)[0];
-  if (!best || best.swing - baseline < AUTO_COUNTER_MIN_GAIN) {
+  const top = options.sort((a, b) => b.swing - a.swing)[0];
+  let best = top && top.swing - baseline >= AUTO_COUNTER_MIN_GAIN ? top : null;
+  // A counter worth firing comes first; failing that, dive if there's any chance
+  // of getting clear of something that would actually do harm.
+  if (!best && dodgeFallback && uncounteredHarm > 0) {
+    best = options.find((o) => o.action === "dodge" && o.chance > 0) ?? null;
+  }
+  if (!best) {
     return {
       action: "none",
       swing: baseline,
       baseline,
-      reason: best ? `best reaction (${best.label}) isn't worth it` : "no workable reaction",
+      reason: top ? `best reaction (${top.label}) isn't worth it` : "no workable reaction",
     };
   }
   const delayMs = autoCounterDelayMs({ windowMs, dexMod: defender?.data?.dexMod ?? 0, forCounter: best.action === "counter", rand });

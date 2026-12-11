@@ -71,23 +71,23 @@ Share of each planet's slug-hunt odds by element (0% = no slug of that element c
 
 | Planet | Air | Dark | Earth | Electricity | Energy | Fire | Healing | Ice | Light | Metal | None | Plant | Psychic | Toxic | Unique | Water |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| Cindrath | 7.3% | 7% | 15.1% | 8% | 3% | 32.1% | 0% | 0% | 4.9% | 12.6% | 0.7% | 0% | 2.4% | 4.3% | 2.6% | 0% |
-| Pyrsis Barrens | 18.1% | 6.8% | 15.9% | 7.3% | 2.7% | 19.9% | 0% | 0% | 3.8% | 9.4% | 1% | 0% | 3.4% | 6.4% | 2.5% | 2.8% |
-| Ashfall Rift | 15.2% | 11% | 20% | 5.7% | 2.6% | 16.7% | 0% | 0% | 6.1% | 9.9% | 1% | 0% | 3.8% | 3.7% | 3.8% | 0.5% |
-| Vorn's Forge | 4.4% | 4% | 1.5% | 23.1% | 8.2% | 14.3% | 0% | 0% | 2.7% | 26.9% | 1% | 0% | 4.9% | 5.3% | 3.4% | 0.3% |
-| The Wellspring | 8.7% | 12.9% | 8% | 7.3% | 11.5% | 1.4% | 0.7% | 0% | 10.2% | 9.1% | 2.3% | 1.2% | 16% | 2.2% | 6.8% | 1.7% |
+| Cindrath | 7.2% | 7% | 15% | 7.8% | 2.9% | 32.7% | 0% | 0% | 4.9% | 12.4% | 0.7% | 0% | 2.4% | 4.3% | 2.7% | 0% |
+| Pyrsis Barrens | 17.9% | 6.8% | 15.7% | 7.3% | 2.7% | 20.4% | 0% | 0% | 3.8% | 9.2% | 1% | 0% | 3.4% | 6.4% | 2.6% | 2.8% |
+| Ashfall Rift | 14.9% | 11% | 20.3% | 5.6% | 2.6% | 17.1% | 0% | 0% | 6.1% | 9.5% | 1% | 0% | 3.8% | 3.7% | 3.9% | 0.5% |
+| Vorn's Forge | 4.4% | 4% | 1.5% | 22.9% | 8.1% | 14.8% | 0% | 0% | 2.6% | 26.8% | 0.9% | 0% | 4.8% | 5.3% | 3.6% | 0.3% |
+| The Wellspring | 8.7% | 12.9% | 8% | 7.2% | 11.5% | 1.5% | 0.7% | 0% | 10.2% | 9.1% | 2.3% | 1.2% | 15.8% | 2.1% | 7.1% | 1.7% |
 | Kessa-9 | 20.9% | 2.6% | 18.1% | 3.3% | 1.9% | 0% | 11.2% | 0% | 6.2% | 0.6% | 5.1% | 15.8% | 4% | 2.4% | 2.5% | 5.4% |
-| Virid Canopy | 13.7% | 9.6% | 6.4% | 3.6% | 2.1% | 0% | 9.8% | 0% | 9% | 1.9% | 2.5% | 19.1% | 4.1% | 5.9% | 5.7% | 6.6% |
-| Solenne | 16.5% | 2.9% | 13.1% | 3.1% | 2.7% | 0% | 15.1% | 0% | 6.3% | 2.3% | 3.5% | 18.9% | 4.1% | 3.6% | 2.9% | 5% |
-| Maren's Deep | 20.4% | 7.8% | 0% | 10% | 5% | 0% | 2.2% | 4.3% | 10.5% | 4.4% | 2% | 2.7% | 9.7% | 1.4% | 5.7% | 13.9% |
-| Aurelia Docks | 9.9% | 5.8% | 4% | 14.4% | 7.9% | 2% | 1.4% | 0% | 7.1% | 16.9% | 3.5% | 1.8% | 13.9% | 3.9% | 5.1% | 2.4% |
-| Kethrun Reach | 11.1% | 7.6% | 1.2% | 8.7% | 9.2% | 0% | 0% | 0% | 9.8% | 12.1% | 4.9% | 0% | 22.4% | 3.7% | 9% | 0.3% |
-| Marrek's Hold | 9.9% | 13.2% | 6.2% | 4.5% | 2.1% | 0% | 4.1% | 0% | 7.3% | 2.2% | 2.4% | 11.8% | 4.2% | 17.5% | 6.7% | 7.9% |
-| Drennow Yards | 0.3% | 19.6% | 9.5% | 13.1% | 11.5% | 6.7% | 0% | 0% | 10.3% | 23.1% | 0.3% | 0% | 1.7% | 2.5% | 1.4% | 0% |
-| Vhalden | 17.6% | 11% | 30.1% | 5.6% | 3.5% | 0% | 0% | 1.3% | 10.8% | 9% | 1.9% | 0% | 3.7% | 1.6% | 3.9% | 0% |
-| Ossuary Station | 0.3% | 25.9% | 10% | 9.6% | 13.2% | 1.5% | 0% | 0% | 13.3% | 19.3% | 0.5% | 0% | 2.4% | 1.9% | 2.1% | 0% |
-| Kaeloth Prime | 13.3% | 7.4% | 4.5% | 12.4% | 5.8% | 2.8% | 0% | 22.4% | 5.8% | 10% | 1.6% | 0% | 7% | 2% | 3.5% | 1.5% |
-| The Threshold | 0.3% | 25.2% | 6.1% | 8.4% | 11.4% | 1.6% | 0% | 0% | 11.3% | 22.8% | 0.6% | 0% | 4.2% | 2.3% | 5.8% | 0% |
+| Virid Canopy | 13.7% | 9.6% | 6.4% | 3.6% | 2.1% | 0% | 9.8% | 0% | 9% | 1.9% | 2.5% | 19% | 4.1% | 5.9% | 5.8% | 6.6% |
+| Solenne | 16.5% | 2.9% | 13.1% | 3.1% | 2.7% | 0% | 15% | 0% | 6.3% | 2.3% | 3.5% | 18.9% | 4.1% | 3.6% | 3% | 5% |
+| Maren's Deep | 20.4% | 7.8% | 0% | 10% | 5% | 0% | 2.2% | 4.3% | 10.5% | 4.4% | 2% | 2.7% | 9.7% | 1.4% | 5.9% | 13.7% |
+| Aurelia Docks | 9.9% | 5.6% | 3.9% | 14.4% | 7.9% | 2.1% | 1.4% | 0% | 7.1% | 16.9% | 3.5% | 1.8% | 13.7% | 3.9% | 5.5% | 2.4% |
+| Kethrun Reach | 11.1% | 7.6% | 1.2% | 8.6% | 9.2% | 0% | 0% | 0% | 9.8% | 12.1% | 4.9% | 0% | 22.2% | 3.7% | 9.3% | 0.3% |
+| Marrek's Hold | 9.9% | 13.2% | 6.2% | 4.5% | 2.1% | 0% | 4.1% | 0% | 7.3% | 2.2% | 2.4% | 11.8% | 4.2% | 17.5% | 6.8% | 7.8% |
+| Drennow Yards | 0.3% | 19.4% | 9.5% | 13.1% | 11.4% | 6.9% | 0% | 0% | 10.3% | 23.1% | 0.3% | 0% | 1.7% | 2.5% | 1.5% | 0% |
+| Vhalden | 17.6% | 10.8% | 30.2% | 5.6% | 3.5% | 0% | 0% | 1.3% | 10.8% | 9% | 1.9% | 0% | 3.7% | 1.6% | 4% | 0% |
+| Ossuary Station | 0.3% | 25.8% | 10% | 9.6% | 13.2% | 1.6% | 0% | 0% | 13.3% | 19.2% | 0.5% | 0% | 2.4% | 1.9% | 2.2% | 0% |
+| Kaeloth Prime | 13.3% | 7.4% | 4.5% | 12.4% | 5.8% | 2.9% | 0% | 22.2% | 5.8% | 10% | 1.5% | 0% | 7% | 2% | 3.7% | 1.5% |
+| The Threshold | 0.3% | 24.8% | 6.1% | 8.4% | 11.4% | 1.7% | 0% | 0% | 11.3% | 22.8% | 0.6% | 0% | 4.2% | 2.3% | 6.1% | 0% |
 
 ## Slug habitats
 
@@ -252,6 +252,7 @@ Top habitats for each slug, strongest first. ⌀ = vacuum-hardy (can live outsid
 | Salvekin | Healing | 3 | forest, farm, garden, grass, swamp |
 | Sand Angler ⌀ | Earth | 4 | soil, ash, vacuum, ruins, rock, geothermal |
 | Sapheart | Healing | 7 | forest, garden, grass, farm, swamp |
+| Simmer | Fire | 7 | magma, ash, forge, geothermal, industrial |
 | Sinkmaw ⌀ | Earth | 5 | soil, swamp, vacuum, ruins, ash, farm |
 | Sleetle | Ice | 3 | ice, ocean |
 | Slicksilver ⌀ | Metal | 5 | industrial, forge, wreck, settlement, vacuum, rock |
@@ -287,6 +288,7 @@ Top habitats for each slug, strongest first. ⌀ = vacuum-hardy (can live outsid
 | Vinedrill | Plant | 4 | forest, farm, garden, grass, swamp, fresh_water |
 | Vinehook | Plant | 4 | forest, farm, garden, grass, swamp, fresh_water |
 | Vitalis | Healing | 6 | farm, forest, grass, garden, swamp |
+| Vitrel | Unique | 8 | settlement, wreck, industrial, forest, rock, ruins |
 | Voidmaw ⌀ | Dark | 8 | dark, vacuum, rock, ruins, wreck, forest |
 | Voltarch | Electricity | 10 | storm, industrial, energy_field, forge, wreck, settlement |
 | Whirlcap | Air | 5 | sky, soil, ash, storm, settlement, rock |

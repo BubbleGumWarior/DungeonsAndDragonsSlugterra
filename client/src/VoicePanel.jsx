@@ -11,7 +11,11 @@ import {
   SlidersHorizontalIcon,
   VideoCameraIcon,
   VideoCameraSlashIcon,
+  WarningIcon,
 } from "@phosphor-icons/react";
+import { useAuth } from "./AuthContext.jsx";
+import { canViewAsDm } from "./roles.js";
+import { useVoiceLinks, linkNotes } from "./useVoiceLinks.js";
 import { useVoiceChat } from "./VoiceChatContext.jsx";
 import { useAudioDevices } from "./voiceAudio.js";
 import DeviceSelect from "./DeviceSelect.jsx";
@@ -91,7 +95,7 @@ function VideoSaverSwitch() {
   );
 }
 
-function ParticipantRow({ name, speaking, muted, reconnecting, camera, volume, onVolumeChange }) {
+function ParticipantRow({ name, speaking, muted, reconnecting, camera, volume, onVolumeChange, notes }) {
   const percent = Math.round(volume * 100);
   return (
     <div className={`voice-row${speaking ? " voice-row--speaking" : ""}`}>
@@ -118,6 +122,12 @@ function ParticipantRow({ name, speaking, muted, reconnecting, camera, volume, o
             </span>
           )}
         </span>
+        {notes.map((note) => (
+          <span key={note.kind} className={`voice-row-link voice-row-link--${note.kind}`}>
+            {note.kind !== "unknown" && <WarningIcon weight="fill" aria-hidden="true" />}
+            {note.text}
+          </span>
+        ))}
         <div className="voice-row-volume">
           <SpeakerXIcon weight="bold" className="voice-slider-icon" />
           <input
@@ -162,6 +172,10 @@ export default function VoicePanel({ onClose }) {
   } = useVoiceChat();
 
   const isPushToTalk = voiceInputMode === "push_to_talk";
+  const { token, user } = useAuth();
+  // DM only: players never see who is relayed or disconnected.
+  const links = useVoiceLinks(inCall && canViewAsDm(user), token);
+  const nameOf = (id) => participants.find((p) => p.userId === id)?.name;
   const canTransmit = !selfMuted && (!isPushToTalk || pttHeld);
 
   return (
@@ -267,6 +281,7 @@ export default function VoicePanel({ onClose }) {
                     camera={p.camera}
                     volume={p.volume}
                     onVolumeChange={(value) => setPeerVolume(p.userId, value)}
+                    notes={linkNotes(links, p.userId, user?.id, nameOf)}
                   />
                 ))}
               </div>

@@ -6,7 +6,7 @@ import { broadcastAll } from "../ws.js";
 import { characterSkillMod } from "../characterRules.js";
 import { syncArmorGrit } from "../ammoBelt.js";
 import { toClientCharacter } from "./characters.js";
-import { announceOutfitsChanged, currentAtmosphere, getClimate, getWornOutfit, grantOutfit, toClientOutfit } from "../outfitService.js";
+import { announceOutfitsChanged, currentAtmosphere, getClimate, getHearth, getWornOutfit, grantOutfit, toClientOutfit } from "../outfitService.js";
 
 const router = Router();
 router.use(requireAuth);
@@ -46,6 +46,7 @@ router.get("/me", async (req, res) => {
       // What a fight here would be like (offboard, the default) -- the Wardrobe lists it.
       atmosphere: await currentAtmosphere(),
       fortitudeMod: chars[0] ? characterSkillMod(chars[0], "fortitude") : 0,
+      hearth: await getHearth(pool, req.user.sub),
     });
   } catch (err) {
     console.error(err);

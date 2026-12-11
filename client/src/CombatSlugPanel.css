@@ -467,3 +467,65 @@
   width: 100%;
   margin-top: 5px;
 }
+
+/* Power added by Fracture stacks, next to the loyalty tag. */
+.combat-slug-panel-card-fracture-mod {
+  margin-left: 3px;
+  font-weight: 700;
+  color: #bdeeff;
+}
+
+/* Simmer: Heat's added power, and its meter under the energy pips. */
+.combat-slug-panel-card-heat-mod {
+  margin-left: 3px;
+  font-weight: 700;
+  color: #ffb15c;
+}
+
+.combat-slug-panel-card-heat {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  width: 100%;
+  margin-top: 5px;
+  font-size: 11px;
+  font-weight: 600;
+  color: #ffb870;
+}
+
+.combat-slug-panel-card-heat-pips {
+  display: flex;
+  gap: 3px;
+}
+
+.combat-slug-panel-card-heat-pips i {
+  flex: 1;
+  height: 5px;
+  border-radius: 3px;
+  background: rgba(255, 159, 77, 0.18);
+}
+
+.combat-slug-panel-card-heat-pips i.is-lit {
+  background: linear-gradient(90deg, #ff7a2f, #ffd05c);
+}
+
+.combat-slug-panel-card-heat--boiling {
+  color: #ff6b5a;
+}
+
+.combat-slug-panel-card-heat--boiling i.is-lit {
+  background: #ff4d3d;
+  animation: simmer-boil 0.7s ease-in-out infinite alternate;
+}
+
+@keyframes simmer-boil {
+  to {
+    opacity: 0.35;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .combat-slug-panel-card-heat--boiling i.is-lit {
+    animation: none;
+  }
+}

@@ -3,6 +3,7 @@ import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import rehypeSanitize, { defaultSchema } from "rehype-sanitize";
 import { visit } from "unist-util-visit";
+import remarkNoHtml from "./remarkNoHtml.js";
 
 // Party Chat messages are stored as plain markdown and rendered here, never as
 // HTML. The renderer allows a small set of marks (bold, italic, strike, code,
@@ -44,7 +45,7 @@ const schema = {
   },
 };
 
-const REMARK_PLUGINS = [[remarkGfm, { singleTilde: false }], remarkSpoiler];
+const REMARK_PLUGINS = [remarkNoHtml, [remarkGfm, { singleTilde: false }], remarkSpoiler];
 const REHYPE_PLUGINS = [[rehypeSanitize, schema]];
 const DISALLOWED = ["img", "table", "thead", "tbody", "tr", "th", "td", "hr", "input"];
 
@@ -91,11 +92,6 @@ const COMPONENTS = {
   h6: heading,
 };
 
-// Raw HTML is never rendered. Escaping "<" keeps it visible as text instead of
-// silently swallowing the whole line (markdown treats a leading tag as an HTML
-// block, which would leave an empty bubble).
-const escapeHtml = (text) => text.replace(/</g, "\\<");
-
 export default function ChatRichText({ source }) {
   return (
     <div className="chat-rich">
@@ -106,7 +102,7 @@ export default function ChatRichText({ source }) {
         disallowedElements={DISALLOWED}
         unwrapDisallowed
       >
-        {escapeHtml(source)}
+        {source}
       </ReactMarkdown>
     </div>
   );

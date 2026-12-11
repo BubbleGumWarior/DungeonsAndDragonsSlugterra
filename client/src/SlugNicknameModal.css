@@ -1,0 +1,57 @@
+.slug-nickname {
+  max-width: 380px;
+}
+
+.slug-nickname-sub {
+  margin: 4px 0 0;
+  font-size: 12px;
+  color: var(--text-dim, #9a9a9a);
+}
+
+.slug-nickname-input {
+  width: 100%;
+  box-sizing: border-box;
+  margin-top: 14px;
+  padding: 9px 12px;
+  font: inherit;
+  font-size: 16px;
+  color: var(--gold-soft);
+  background: rgba(0, 0, 0, 0.35);
+  border: 1px solid var(--gold-dim);
+  border-radius: 8px;
+}
+
+.slug-nickname-input:focus {
+  outline: 2px solid var(--gold-soft);
+  outline-offset: 1px;
+}
+
+.slug-nickname-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+  margin-top: 14px;
+}
+
+.slug-nickname-save,
+.slug-nickname-clear {
+  padding: 7px 16px;
+  font: inherit;
+  font-weight: 700;
+  border-radius: 8px;
+  cursor: pointer;
+  border: 1px solid var(--gold-dim);
+  background: transparent;
+  color: var(--gold-soft);
+}
+
+.slug-nickname-save {
+  background: var(--gold-dim);
+  color: #1a1209;
+}
+
+.slug-nickname-save:disabled,
+.slug-nickname-clear:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}

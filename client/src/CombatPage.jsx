@@ -45,7 +45,8 @@ import { atmosphereTypeRange, fireBlocked, walkMultOf } from "./atmosphereData.j
 import AtmosphereNote from "./AtmosphereNote.jsx";
 import { effectiveReloadApCost, meleeDamageFor } from "./itemData.js";
 import { combatantNameColor } from "./combatDisplay.js";
-import { typeColor } from "./slugData.js";
+import { typeColor, slugLabel } from "./slugData.js";
+import { aimProfile } from "./aimRules.js";
 import { PLACEMENT_KINDS, ROTATE_STEP, ROTATE_FINE_STEP, ROTATE_QUARTER, facingFor, normalizeAngle } from "./buildPlacement.js";
 import "./Panel.css";
 import "./CombatPage.css";
@@ -620,6 +621,35 @@ export default function CombatPage() {
     return { x: actingCombatant.x, y: actingCombatant.y, r: blaster.range + atmosphereTypeRange(slug.type, encounter?.atmosphere) };
   }, [actingCombatant, mode, meleeInfo, allSlugs, allBlasters, allMods, isDM, encounter?.atmosphere]);
 
+  // An armed Attack can be fired anywhere: this is what the map needs to preview
+  // where it would land (see AimPreview).
+  const aim = useMemo(() => {
+    if (!actingCombatant || mode?.type !== "shoot" || (mode.actionType && mode.actionType !== "attack")) return null;
+    const slug = allSlugs.find((s) => s.id === mode.slugId);
+    const partner = mode.partnerSlugId ? allSlugs.find((s) => s.id === mode.partnerSlugId) : null;
+    return {
+      shooterId: actingCombatant.id,
+      profile: aimProfile(slug, partner, actingCombatant),
+      color: typeColor(slug?.type),
+      // Only when this viewer is allowed to see it (the DM, or a Range Finder).
+      range: rangeRing?.r ?? null,
+    };
+  }, [mode, actingCombatant, allSlugs, rangeRing]);
+
+  // Clicking open ground fires now, so cancelling is Escape, right-click or the
+  // hotbar's Cancel button.
+  const aimActive = Boolean(aim);
+  useEffect(() => {
+    if (!aimActive) return undefined;
+    function onKey(e) {
+      // A counter prompt owns Escape while it's up.
+      if (e.key !== "Escape" || document.body.dataset.counterPromptOpen) return;
+      setMode(null);
+    }
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [aimActive]);
+
   // While "Mount" is armed, show how close you have to be -- a ring at
   // MOUNT_RANGE around the character, with every in-range mecha highlighted
   // (CombatMap does the per-token highlight from this).
@@ -1032,7 +1062,37 @@ export default function CombatPage() {
     }
   }
 
-  async function handleBackgroundClick(point) {
+  // Fires the armed slug. Disarms first, so a second click while the request is
+  // still in flight can't fire it twice.
+  async function fireArmedSlug(extra) {
+    const armed = mode;
+    setError(null);
+    setMode(null);
+    try {
+      applyEncounter(
+        await postJson(token, "/api/combat/actions/shoot", {
+          attackerId: actingCombatant.id,
+          slugId: armed.slugId,
+          actionType: armed.actionType || "attack",
+          ...extra,
+          ...(armed.effectChoice ? { effectChoice: armed.effectChoice } : {}),
+          ...(armed.megaMorph ? { megaMorph: true } : {}),
+          ...(armed.partnerSlugId ? { partnerSlugId: armed.partnerSlugId } : {}),
+        })
+      );
+    } catch (err) {
+      setError(err.message);
+    }
+  }
+
+  // Break Wall / Make Wall / Build Bridge / Grapple / Summon always aim at a map point.
+  const isPointAction = () => Boolean(mode?.actionType) && mode.actionType !== "attack";
+  const shootAtSpot = (point) =>
+    fireArmedSlug({ targetPoint: point, ...(placement ? { buildAngle: facingFor(placement.shooter, point, placement.rotation) } : {}) });
+  // An Attack: at a combatant (dead on, or clipping them from one side) or at open ground.
+  const attackAt = (shot) => fireArmedSlug({ aimPoint: shot.point, ...(shot.target ? { targetId: shot.target.id } : {}) });
+
+  async function handleBackgroundClick(point, shot) {
     // Wall Run is aimed by clicking along the wall: the end nearest the click
     // is the way the runner slides.
     if (mode?.type === "wall-run" && actingCombatant) {
@@ -1045,25 +1105,9 @@ export default function CombatPage() {
       setMode(null);
       return;
     }
-    // Break Wall / Make Wall / Build Bridge target a bare map point, not a
-    // combatant -- a background click during one of those is the shot
-    // itself, not a mode-cancel like every other background click is.
-    if (mode?.type === "shoot" && mode.actionType && mode.actionType !== "attack" && actingCombatant) {
-      setError(null);
-      try {
-        applyEncounter(
-          await postJson(token, "/api/combat/actions/shoot", {
-            attackerId: actingCombatant.id,
-            slugId: mode.slugId,
-            actionType: mode.actionType,
-            targetPoint: point,
-            ...(placement ? { buildAngle: facingFor(placement.shooter, point, placement.rotation) } : {}),
-          })
-        );
-      } catch (err) {
-        setError(err.message);
-      }
-      setMode(null);
+    if (mode?.type === "shoot" && actingCombatant) {
+      if (isPointAction()) await shootAtSpot(point);
+      else if (shot) await attackAt(shot);
       return;
     }
     if (mode) setMode(null);
@@ -1107,30 +1151,11 @@ export default function CombatPage() {
     }
   }
 
-  async function handleTokenClick(target) {
+  async function handleTokenClick(target, shot) {
     if (mode?.type === "shoot" && actingCombatant) {
-      setError(null);
-      // A Break Wall / Make Wall / Build Bridge shot targets a map point --
-      // clicking a token while one of those is armed just aims at that
-      // token's spot, same as clicking empty ground there would.
-      const isEnvAction = mode.actionType && mode.actionType !== "attack";
-      try {
-        applyEncounter(
-          await postJson(token, "/api/combat/actions/shoot", {
-            attackerId: actingCombatant.id,
-            slugId: mode.slugId,
-            actionType: mode.actionType || "attack",
-            ...(isEnvAction ? { targetPoint: { x: target.x, y: target.y } } : { targetId: target.id }),
-            ...(placement ? { buildAngle: facingFor(placement.shooter, { x: target.x, y: target.y }, placement.rotation) } : {}),
-            ...(mode.effectChoice ? { effectChoice: mode.effectChoice } : {}),
-            ...(mode.megaMorph ? { megaMorph: true } : {}),
-            ...(mode.partnerSlugId ? { partnerSlugId: mode.partnerSlugId } : {}),
-          })
-        );
-      } catch (err) {
-        setError(err.message);
-      }
-      setMode(null);
+      // Clicking a token with a point action armed just aims at that token's spot.
+      if (isPointAction()) await shootAtSpot({ x: target.x, y: target.y });
+      else if (shot) await attackAt(shot);
       return;
     }
     if (mode?.type === "melee" && actingCombatant) {
@@ -1229,7 +1254,7 @@ export default function CombatPage() {
       setFrictionPicker(slug);
       return;
     }
-    setMode({ type: "shoot", slugId: slug.id, slugName: slug.name, actionType: "attack" });
+    setMode({ type: "shoot", slugId: slug.id, slugName: slugLabel(slug), actionType: "attack" });
   }
 
   function handlePickSlugAction(slug, actionType, extra) {
@@ -1241,7 +1266,7 @@ export default function CombatPage() {
       setMode({
         type: "shoot",
         slugId: slug.id,
-        slugName: `${slug.name} + ${extra.partnerSlug.name}`,
+        slugName: `${slugLabel(slug)} + ${slugLabel(extra.partnerSlug)}`,
         actionType: "attack",
         partnerSlugId: extra.partnerSlug.id,
         ...(extra.megaMorph ? { megaMorph: true } : {}),
@@ -1251,10 +1276,10 @@ export default function CombatPage() {
     // A Mega Morph is an Attack on a slinger with a flag on it -- see the
     // server's /actions/shoot.
     if (actionType === "mega-morph") {
-      setMode({ type: "shoot", slugId: slug.id, slugName: slug.name, actionType: "attack", megaMorph: true });
+      setMode({ type: "shoot", slugId: slug.id, slugName: slugLabel(slug), actionType: "attack", megaMorph: true });
       return;
     }
-    setMode({ type: "shoot", slugId: slug.id, slugName: slug.name, actionType });
+    setMode({ type: "shoot", slugId: slug.id, slugName: slugLabel(slug), actionType });
   }
 
   // Base speed plus any equipped mods' speedBonus -- mirrors the server's
@@ -1309,12 +1334,12 @@ export default function CombatPage() {
 
   function handlePickMindScrambleEffect(slug, effectChoice) {
     setMindScramblePicker(null);
-    setMode({ type: "shoot", slugId: slug.id, slugName: slug.name, actionType: "attack", effectChoice });
+    setMode({ type: "shoot", slugId: slug.id, slugName: slugLabel(slug), actionType: "attack", effectChoice });
   }
 
   function handlePickFrictionEffect(slug, effectChoice) {
     setFrictionPicker(null);
-    setMode({ type: "shoot", slugId: slug.id, slugName: slug.name, actionType: "attack", effectChoice });
+    setMode({ type: "shoot", slugId: slug.id, slugName: slugLabel(slug), actionType: "attack", effectChoice });
   }
 
   if (encounter === undefined) return null;
@@ -1469,6 +1494,8 @@ export default function CombatPage() {
             rangeRing={rangeRing}
             placement={placement}
             onRotatePlacement={rotatePlacement}
+            aim={aim}
+            onCancelAim={cancelMode}
             mountRing={mountRing}
             wallRunId={wallRunId}
             isDraggable={isDraggable}

@@ -1,5 +1,7 @@
 import {
   HammerIcon,
+  DiamondIcon,
+  ThermometerHotIcon,
   WindIcon,
   WallIcon,
   BridgeIcon,
@@ -132,6 +134,8 @@ const TRAIT_ICONS = {
   timeSkip: ClockCountdownIcon,
   lightningStrike: LightningAIcon,
   daggerThrow: ScissorsIcon,
+  fracture: DiamondIcon,
+  simmer: ThermometerHotIcon,
 };
 
 // Ordered authoring buckets. Every trait key appears in exactly one group;
@@ -196,7 +200,7 @@ const GROUP_DEFS = [
     key: "multiplier",
     label: "Power Multipliers",
     blurb: "Scales this slug's own damage or clash.",
-    keys: ["clashTripled", "damageTripled", "powerSurge", "amplifiesPartner", "ambushTripled", "adaptiveStrain"],
+    keys: ["clashTripled", "damageTripled", "powerSurge", "amplifiesPartner", "ambushTripled", "adaptiveStrain", "fracture", "simmer"],
   },
   {
     key: "support",

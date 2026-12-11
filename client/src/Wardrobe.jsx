@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { CheckIcon, ThermometerIcon, TShirtIcon, WarningIcon } from "@phosphor-icons/react";
+import { CheckIcon, FireIcon, ThermometerIcon, TShirtIcon, WarningIcon } from "@phosphor-icons/react";
 import { useAuth } from "./AuthContext.jsx";
 import { useLiveState } from "./AccessSocket.jsx";
 import { PLANETS } from "./planetData.js";
@@ -10,11 +10,11 @@ import "./Wardrobe.css";
 // The temperature scale shared by every outfit's comfort track, so the list
 // reads as a comparison against the weather right now. "Any temperature"
 // outfits (max 500+) run off the right edge.
-function trackDomain(outfits, fortitudeMod, temp) {
+function trackDomain(outfits, fortitudeMod, temp, coldBonus) {
   let lo = temp ?? 16;
   let hi = temp ?? 26;
   for (const o of outfits) {
-    const r = effectiveRange(o, fortitudeMod);
+    const r = effectiveRange(o, fortitudeMod, coldBonus);
     lo = Math.min(lo, r.min);
     if (r.max < 500) hi = Math.max(hi, r.max);
   }
@@ -26,7 +26,9 @@ function trackDomain(outfits, fortitudeMod, temp) {
 // `bare` drops the heading, for when a tab already names it.
 export default function Wardrobe({ bare = false }) {
   const { token, user } = useAuth();
-  const { outfitsChanged, marketChanged, slugHuntArea } = useLiveState();
+  const { outfitsChanged, marketChanged, slugHuntArea, slugUpdate } = useLiveState();
+  // A new (or renamed) Simmer changes how warm you are.
+  const mySlugChange = slugUpdate && slugUpdate.userId === user?.id ? slugUpdate : null;
   const myChange = outfitsChanged && outfitsChanged.userId === user?.id ? outfitsChanged.at : null;
   const [data, setData] = useState(null);
   const [error, setError] = useState(null);
@@ -39,12 +41,14 @@ export default function Wardrobe({ bare = false }) {
       .catch(() => setData({ outfits: [], climate: null, fortitudeMod: 0 }));
     // The climate moves when the party travels (slugHuntArea) and a purchase adds
     // an outfit (marketChanged).
-  }, [token, myChange, marketChanged, slugHuntArea, tick]);
+  }, [token, myChange, marketChanged, slugHuntArea, mySlugChange, tick]);
 
   if (!data || data.outfits.length === 0) return null;
 
   const { outfits, climate, fortitudeMod } = data;
   const worn = outfits.find((o) => o.equipped) ?? null;
+  const hearth = data.hearth ?? null;
+  const warmth = hearth?.degrees ?? 0;
   const world = climate ? PLANETS[climate.area] : null;
 
   function wear(outfit) {
@@ -63,7 +67,7 @@ export default function Wardrobe({ bare = false }) {
   // How an outfit copes with the temperature right now.
   function fit(outfit) {
     if (!climate) return null;
-    const range = effectiveRange(outfit, fortitudeMod);
+    const range = effectiveRange(outfit, fortitudeMod, warmth);
     const outside = degreesOutside(range, climate.temp);
     // The air a long rest is slept in can differ (no surface to bed down on).
     const restOutside = degreesOutside(range, climate.restTemp ?? climate.temp);
@@ -71,8 +75,10 @@ export default function Wardrobe({ bare = false }) {
   }
 
   const current = worn ? fit(worn) : null;
+  // The same outfit without the Simmer, to say what the warmth is doing here.
+  const unwarmed = hearth && worn && climate ? climateTier(degreesOutside(effectiveRange(worn, fortitudeMod), climate.temp)) : null;
   const effects = current ? tierEffects(current.tier) : [];
-  const { lo, hi } = trackDomain(outfits, fortitudeMod, climate?.temp);
+  const { lo, hi } = trackDomain(outfits, fortitudeMod, climate?.temp, warmth);
   const pct = (v) => ((Math.min(Math.max(v, lo), hi) - lo) / (hi - lo)) * 100;
   const place = climate ? (climate.traveling ? "Aboard the ship" : world?.name ?? "The party's world") : null;
 
@@ -122,6 +128,21 @@ export default function Wardrobe({ bare = false }) {
           )}
         </div>
       )}
+      {hearth && (
+        <div className="wardrobe-hearth" role="status">
+          <FireIcon weight="fill" aria-hidden="true" />
+          <div>
+            <p className="wardrobe-hearth-title">
+              Warmed by {hearth.slug}: {warmth} °C more cold tolerance
+            </p>
+            <p className="wardrobe-hearth-note">
+              {unwarmed && current && unwarmed.key !== current.tier.key
+                ? `Here and now it takes you from ${unwarmed.label} to ${current.tier.label}.`
+                : "Every outfit below copes with colder weather while this Simmer is yours. Heat is unaffected."}
+            </p>
+          </div>
+        </div>
+      )}
       {data.atmosphere && <AtmosphereNote atmosphere={data.atmosphere} />}
       {error && (
         <p className="panel-error" role="alert">
@@ -133,7 +154,7 @@ export default function Wardrobe({ bare = false }) {
         {outfits.map((outfit) => {
           const f = fit(outfit);
           const chips = outfitChips(outfit);
-          const range = f?.range ?? effectiveRange(outfit, fortitudeMod);
+          const range = f?.range ?? effectiveRange(outfit, fortitudeMod, warmth);
           const left = pct(range.min);
           const width = Math.max(2, pct(Math.min(range.max, hi)) - left);
           const tierKey = f?.tier.key ?? "comfortable";
@@ -163,12 +184,16 @@ export default function Wardrobe({ bare = false }) {
                   aria-label={`Comfortable ${formatRange(range)}${climate ? `; it is ${climate.temp} °C now` : ""}`}
                 >
                   <span className="wardrobe-track-band" style={{ left: `${left}%`, width: `${width}%` }} />
+                  {warmth > 0 && (
+                    <span className="wardrobe-track-hearth" style={{ left: `${left}%`, width: `${pct(range.min + warmth) - left}%` }} />
+                  )}
                   {climate && <span className="wardrobe-track-now" style={{ left: `${pct(climate.temp)}%` }} />}
                 </div>
                 <div className="wardrobe-comfort-text">
                   <span className="wardrobe-range">
                     {formatRange(range)}
-                    {fortitudeMod > 0 && range.min !== outfit.comfortMin && " with Fortitude"}
+                    {fortitudeMod > 0 && range.min + warmth !== outfit.comfortMin && " with Fortitude"}
+                    {warmth > 0 && <em className="wardrobe-range-hearth"> incl. {warmth} °C from Simmer</em>}
                   </span>
                   {f && <span className="wardrobe-fit">{f.outside === 0 ? "Comfortable here" : `${f.tier.label} here`}</span>}
                 </div>

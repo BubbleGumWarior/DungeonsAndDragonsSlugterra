@@ -6,6 +6,8 @@ import { useDragScrollRestore } from "./useDragScrollRestore.js";
 import { magazineCapacity } from "./itemData.js";
 import SlugCard from "./SlugCard.jsx";
 import Slugpedia from "./Slugpedia.jsx";
+import SlugNicknameModal from "./SlugNicknameModal.jsx";
+import { slugLabel } from "./slugData.js";
 import "./Panel.css";
 import "./PlayerSlugs.css";
 
@@ -24,6 +26,8 @@ export default function PlayerSlugs() {
   const [selectedSlot, setSelectedSlot] = useState(null);
   const [error, setError] = useState(null);
   const [slugpediaOpen, setSlugpediaOpen] = useState(false);
+  // The slug being nicknamed (a Friendly-or-better slug's pencil button).
+  const [renaming, setRenaming] = useState(null);
   // dragstart jumps the page to the top so the weapon slots are in view; this
   // returns the player to where they picked the card up once the drag ends.
   useDragScrollRestore();
@@ -209,7 +213,7 @@ export default function PlayerSlugs() {
     if (!Number.isInteger(slugId)) return;
     const dragged = slugs.find((s) => s.id === slugId);
     if (dragged?.injured) {
-      setError(`${dragged.name} is injured and can't be loaded until the DM says it has healed.`);
+      setError(`${slugLabel(dragged)} is injured and can't be loaded until the DM says it has healed.`);
       return;
     }
     const occupant = slugs.find((s) => s.equippedBlasterId === activeWeapon.id && s.magazineSlot === slot);
@@ -292,11 +296,11 @@ export default function PlayerSlugs() {
                   }}
                   onDragLeave={() => setDragOverSlot((prev) => (prev === i ? null : prev))}
                   onDrop={(e) => handleSlotDrop(i, e)}
-                  title={occupant ? `Unload ${occupant.name} (${i + 1})` : `${isBelt ? "Ammo belt slot" : "Slot"} ${i + 1}`}
+                  title={occupant ? `Unload ${slugLabel(occupant)} (${i + 1})` : `${isBelt ? "Ammo belt slot" : "Slot"} ${i + 1}`}
                 >
                   {isBelt && <span className="slug-loadout-slot-belt-tag">Belt</span>}
                   <span className="slug-loadout-slot-number">{i + 1}</span>
-                  <span className="slug-loadout-slot-name">{occupant ? occupant.name : "Empty"}</span>
+                  <span className="slug-loadout-slot-name">{occupant ? slugLabel(occupant) : "Empty"}</span>
                 </div>
               );
             })}
@@ -321,7 +325,7 @@ export default function PlayerSlugs() {
                 key={slug.id}
                 className={`slug-loadout-item ${isSelected ? "slug-loadout-item--selected" : ""} ${isLoaded ? "slug-loadout-item--loaded" : canDrag ? "slug-loadout-item--draggable" : ""}`}
                 draggable={canDrag}
-                title={slug.injured ? `${slug.name} is injured -- it can't be loaded until the DM heals it.` : undefined}
+                title={slug.injured ? `${slugLabel(slug)} is injured -- it can't be loaded until the DM heals it.` : undefined}
                 onDragStart={
                   canDrag
                     ? (e) => {
@@ -356,13 +360,20 @@ export default function PlayerSlugs() {
                     {loadedWeapon ? `${loadedWeapon.name} · Slot ${slug.magazineSlot + 1}` : `Slot ${slug.magazineSlot + 1}`}
                   </span>
                 )}
-                <SlugCard slug={slug} size="lg" editable={false} />
+                <SlugCard slug={slug} size="lg" editable={false} onRename={setRenaming} />
               </div>
             );
           })}
         </div>
       )}
 
+      {renaming && (
+        <SlugNicknameModal
+          // The live copy, so a nickname saved here shows straight away.
+          slug={slugs.find((s) => s.id === renaming.id) ?? renaming}
+          onClose={() => setRenaming(null)}
+        />
+      )}
       {slugpediaOpen && <Slugpedia onClose={() => setSlugpediaOpen(false)} />}
     </div>
   );

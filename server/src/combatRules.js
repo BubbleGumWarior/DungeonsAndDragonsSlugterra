@@ -112,11 +112,21 @@ export function loyaltyAccuracyModifier(tier) {
 // not a bug. loyalty_tier itself is left untouched on the clone, since
 // loyaltyAccuracyModifier is looked up separately, off the original tier,
 // wherever an attack roll is made.
+//
+// This is also where a player's nickname for the slug takes over `name`: every
+// combat log line, counter prompt and shot effect reads slug.name, so swapping
+// it here (on the clone only -- the stored species name is untouched) names the
+// slug the way its owner does everywhere in a fight.
 export function applyLoyaltyToSlug(slug) {
   if (!slug) return slug;
   const mod = loyaltyClashModifier(slug.loyalty_tier);
-  if (!mod) return slug;
-  return { ...slug, clash_power: slug.clash_power + mod, clash_defense: slug.clash_defense + mod };
+  const nickname = typeof slug.nickname === "string" ? slug.nickname.trim() : "";
+  if (!mod && !nickname) return slug;
+  return {
+    ...slug,
+    ...(nickname ? { name: nickname } : {}),
+    ...(mod ? { clash_power: slug.clash_power + mod, clash_defense: slug.clash_defense + mod } : {}),
+  };
 }
 
 // ---- Mega Morph -------------------------------------------------------------
@@ -492,6 +502,92 @@ export function computeBurnDamage(clashPower) {
   return Math.max(1, Math.round(clashPower * BURN_DAMAGE_FRACTION));
 }
 
+// ---- Fracture (Vitrel) --------------------------------------------------------
+// A `fracture` slug fired at its own shooter adds a stack, kept on the combatant
+// as `status_effects.fracture = { stacks }` for the rest of the encounter (it is
+// not a negative status, so First Aid can't cure it). Every stack gives all of
+// that shooter's slugs FRACTURE_POWER_PER_STACK Clash Power (Clash Defense never
+// changes) and makes every instance of damage they take
+// FRACTURE_DAMAGE_PER_STACK bigger. Fired at an enemy, the slug spends every
+// stack at launch -- hit, miss, dodge or misfire -- for
+// FRACTURE_UNLOAD_PER_STACK Clash Power each instead of the passive bonus.
+export const FRACTURE_MAX_STACKS = 3;
+export const FRACTURE_POWER_PER_STACK = 2;
+export const FRACTURE_DAMAGE_PER_STACK = 2;
+export const FRACTURE_UNLOAD_PER_STACK = 4;
+// A self-shot is back in hand this soon, rather than after SLUG_RETURN_TURNS.
+export const FRACTURE_SELF_RETURN_TURNS = 1;
+
+export function fractureStacksOf(statusEffects) {
+  return Math.max(0, Math.min(FRACTURE_MAX_STACKS, Number(statusEffects?.fracture?.stacks) || 0));
+}
+
+export const fractureDamageBonus = (statusEffects) => fractureStacksOf(statusEffects) * FRACTURE_DAMAGE_PER_STACK;
+
+// Clones the slug with its shooter's stack bonus on clash_power. Applied after
+// every multiplier (Mega Morph, Power Surge), so a bonus is never multiplied.
+// `unload` is the fracture slug's own shot at an enemy; `fracture_consumed` is
+// what its bolt is drawn from.
+export function applyFractureToSlug(slug, stacks, { unload = false } = {}) {
+  if (!slug) return slug;
+  if (unload) return { ...slug, clash_power: slug.clash_power + stacks * FRACTURE_UNLOAD_PER_STACK, fracture_consumed: stacks };
+  if (!stacks) return slug;
+  return { ...slug, clash_power: slug.clash_power + stacks * FRACTURE_POWER_PER_STACK };
+}
+
+// ---- Simmer Heat --------------------------------------------------------------
+// A `simmer` slug that sits chambered gains 1 Heat at the start of each of its
+// slinger's turns, kept per slug on the combatant as
+// `status_effects.simmer = { [slugId]: heat }` (so it lasts one encounter).
+// Firing it -- or countering with it -- spends all of it for
+// SIMMER_POWER_PER_HEAT Clash Power each, and from SIMMER_BLAST_HEAT it bursts
+// like an AOE Blast. Left chambered for a turn at SIMMER_MAX_HEAT it boils over:
+// SIMMER_BOIL_DAMAGE to its own slinger and the Heat is gone.
+export const SIMMER_MAX_HEAT = 5;
+export const SIMMER_POWER_PER_HEAT = 3;
+export const SIMMER_BLAST_HEAT = 3;
+export const SIMMER_BOIL_DAMAGE = 10;
+
+export function simmerHeatOf(statusEffects, slugId) {
+  return Math.max(0, Math.min(SIMMER_MAX_HEAT, Number(statusEffects?.simmer?.[slugId]) || 0));
+}
+
+// The same status_effects with one slug's Heat set (0 removes the entry).
+export function withSimmerHeat(statusEffects, slugId, heat) {
+  const next = { ...(statusEffects || {}) };
+  const simmer = { ...(next.simmer || {}) };
+  if (heat > 0) simmer[slugId] = heat;
+  else delete simmer[slugId];
+  if (Object.keys(simmer).length > 0) next.simmer = simmer;
+  else delete next.simmer;
+  return next;
+}
+
+// One start-of-turn step for a chambered slug.
+export function simmerStep(heat) {
+  return heat >= SIMMER_MAX_HEAT ? { heat: 0, boiled: true } : { heat: heat + 1, boiled: false };
+}
+
+// Clones a `simmer` slug with its Heat on it; any other slug comes back as is.
+// Applied after every multiplier, so Heat is never multiplied. `burn_power`
+// keeps the unheated number: a Fire burn is the slug's full power three turns
+// running, so Heat would otherwise count four times over. Safe to apply again
+// with a fresher count.
+export function applyHeatToSlug(slug, statusEffects) {
+  if (!slug?.simmer) return slug;
+  const heat = slug.id == null ? 0 : simmerHeatOf(statusEffects, slug.id);
+  const base = slug.burn_power ?? slug.clash_power;
+  const baseBlast = slug.base_aoe_blast ?? Boolean(slug.aoe_blast);
+  return {
+    ...slug,
+    clash_power: base + heat * SIMMER_POWER_PER_HEAT,
+    burn_power: base,
+    base_aoe_blast: baseBlast,
+    aoe_blast: baseBlast || heat >= SIMMER_BLAST_HEAT,
+    heat_spent: heat,
+  };
+}
+
 // Called once, right as a combatant's own turn starts (see advanceTurn) --
 // applies any pending burn/poison damage and counts snare/poison/burn/
 // confusion/invisibility/disarm down, all in one pass. Pure function: takes
@@ -541,6 +637,14 @@ export function tickStatusEffects(statusEffects, insideDisarmZone = false, maxGr
     notes.push(`${poisonDamage} poison`);
     sources.push({ kind: "poison", amount: poisonDamage, by: next.poison.by ?? null });
     // No countdown: poison lasts until First Aid cures it.
+  }
+
+  // Fractured: every damage-over-time tick is its own instance of damage.
+  const brittle = fractureDamageBonus(statusEffects);
+  if (brittle > 0 && sources.length > 0) {
+    for (const source of sources) source.amount += brittle;
+    damage += brittle * sources.length;
+    notes.push(`${brittle * sources.length} from fractures`);
   }
 
   if (next.regen) {
@@ -971,6 +1075,9 @@ export function dualShotPairError(a, b) {
     if (s.pounce_strike) return `${s.name}'s bolt stalks and pounces and can't be fired in a dual shot.`;
     // Bladier is a thrown dagger that slices through a wall, not something that can be fused into a bolt.
     if (s.dagger_throw) return `${s.name} throws a knife and can't be fired in a dual shot.`;
+    // Vitrel's stack bonus must never be fused or amplified, and its bolt has its own shape.
+    if (s.fracture) return `${s.name} spends its own fractures and can't be fired in a dual shot.`;
+    if (s.simmer) return `${s.name} spends its own Heat and can't be fired in a dual shot.`;
   }
   if (a.type === b.type) return "Both slugs share an element -- a dual shot needs two different elements.";
   const needsPicker = (s) => Boolean(s.mind_scramble || s.friction_shift);
@@ -2204,4 +2311,79 @@ export function randomDecoyOffset() {
   const angle = Math.random() * 2 * Math.PI;
   const dist = DECOY_MIN_RADIUS + Math.random() * (DECOY_MAX_RADIUS - DECOY_MIN_RADIUS);
   return { dx: Math.cos(angle) * dist, dy: Math.sin(angle) * dist };
+}
+
+// ---- Free aim -------------------------------------------------------------
+// An Attack can be aimed at any point on the map, not only at a combatant. Where
+// the point lands decides who (if anyone) the shot is "on", and which way a
+// knockback shoves. The token sizes below mirror what the map draws
+// (client/src/aimRules.js and mapScale.js) -- keep them in step.
+
+export const TOKEN_RADIUS = 16;
+export const MECHA_TOKEN_RADIUS = 24;
+// How far outside a token a shot still clips it -- the room to aim "just beside"
+// someone and knock them the other way. A blast slug gets none: anywhere off the
+// token itself is a ground shot, and the blast does the reaching.
+export const AIM_GRAZE_MARGIN = 16;
+// Aimed within this fraction of the token's centre counts as dead on: the shot
+// behaves exactly as a plain shot at that combatant (shove away from the shooter).
+export const AIM_DEAD_ZONE_FRACTION = 0.5;
+
+// How much bigger tokens are drawn on a bigger map (client markerScale).
+export function aimMarkerScale(mapWidth) {
+  const ratio = (mapWidth || 1600) / 1600;
+  return Math.min(8, Math.max(0.5, Math.pow(ratio, 0.85)));
+}
+
+const aimTokenRadius = (kind) => (kind === "mecha" ? MECHA_TOKEN_RADIUS : TOKEN_RADIUS);
+
+export function aimCatchRadius(kind, mapWidth, blast = false) {
+  return (aimTokenRadius(kind) + (blast ? 0 : AIM_GRAZE_MARGIN)) * aimMarkerScale(mapWidth);
+}
+
+export function isOffCentre(point, combatant, mapWidth) {
+  const deadZone = aimTokenRadius(combatant.kind) * AIM_DEAD_ZONE_FRACTION * aimMarkerScale(mapWidth);
+  return distance(point, { x: combatant.x, y: combatant.y }) > deadZone;
+}
+
+// The combatant a shot landing on `point` clips: the nearest of `candidates`
+// within reach, with no wall between the two (unless the slug phases). A rider
+// and their mecha share a spot, so a tie goes to the rider.
+export function pickAimTarget(point, candidates, { mapWidth, blast = false, walls = [], phases = false } = {}) {
+  let best = null;
+  let bestDist = Infinity;
+  for (const c of candidates) {
+    const pos = { x: c.x, y: c.y };
+    const d = distance(point, pos);
+    if (d > aimCatchRadius(c.kind, mapWidth, blast)) continue;
+    if (!phases && firstWallHit(point, pos, walls || [])) continue;
+    const tie = best && Math.abs(d - bestDist) < 1;
+    if (tie ? c.mounted_on != null : d < bestDist) {
+      best = c;
+      bestDist = d;
+    }
+  }
+  return best;
+}
+
+// Where someone who dives clear of a ground blast ends up: straight away from its
+// centre, past its edge, and at least their own sidestep from where they stood.
+// A wall in the way stops them short, which can leave them still inside it.
+export function blastEscapePoint(centre, pos, radius, minStep, shotFrom, walls = []) {
+  let dx = pos.x - centre.x;
+  let dy = pos.y - centre.y;
+  const here = Math.hypot(dx, dy);
+  if (here < 1) {
+    // Dead centre has no "away": go sideways off the line of the shot.
+    dx = -(centre.y - shotFrom.y);
+    dy = centre.x - shotFrom.x;
+    if (Math.hypot(dx, dy) < 1) [dx, dy] = [1, 0];
+  }
+  const len = Math.hypot(dx, dy);
+  const travel = Math.max(minStep, radius + 10 - here);
+  const dest = { x: pos.x + (dx / len) * travel, y: pos.y + (dy / len) * travel };
+  const blocked = firstWallHit(pos, dest, walls);
+  if (!blocked) return dest;
+  const t = Math.max(0, blocked.hit.t - 0.05);
+  return { x: pos.x + (dest.x - pos.x) * t, y: pos.y + (dest.y - pos.y) * t };
 }

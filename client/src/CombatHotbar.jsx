@@ -326,7 +326,15 @@ export default function CombatHotbar({
           {{ bludgeon: "Bludgeon: knocks them back.", slash: "Slash: leaves them bleeding.", pierce: "Pierce: ignores shields." }[meleeInfo.weapon.meleeType]}
         </p>
       )}
-      {mode?.type === "shoot" && mode.actionType === "attack" && <p className="combat-hotbar-hint">Click a target to attack.</p>}
+      {mode?.type === "shoot" && mode.actionType === "attack" && (
+        <>
+          <p className="combat-hotbar-hint">
+            Click anywhere to fire: at someone, just beside them, or at open ground. A knockback throws them away from
+            where the slug lands.
+          </p>
+          <p className="combat-hotbar-hint combat-hotbar-hint--quiet">Esc or right-click cancels.</p>
+        </>
+      )}
       {mode?.type === "shoot" && mode.actionType === "break-wall" && (
         <p className="combat-hotbar-hint">Click anywhere in range -- the slug breaks the first wall (or bridge) it hits.</p>
       )}

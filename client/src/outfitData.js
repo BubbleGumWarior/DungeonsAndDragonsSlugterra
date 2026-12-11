@@ -22,10 +22,10 @@ export function climateTier(degrees) {
   return found;
 }
 
-export function effectiveRange(outfit, fortitudeMod = 0) {
+export function effectiveRange(outfit, fortitudeMod = 0, coldBonus = 0) {
   const base = outfit ? { min: outfit.comfortMin, max: outfit.comfortMax } : BARE_COMFORT;
   const widen = FORTITUDE_RANGE_PER_MOD * Math.max(0, Math.trunc(fortitudeMod) || 0);
-  return { min: base.min - widen, max: base.max + widen };
+  return { min: base.min - widen - coldBonus, max: base.max + widen };
 }
 
 export function degreesOutside(range, temp) {

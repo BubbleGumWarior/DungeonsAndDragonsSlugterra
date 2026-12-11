@@ -23,6 +23,7 @@ function toClientTemplate(row) {
     conModifier: row.con_modifier,
     slugTemplateIds: row.slug_template_ids || [],
     blasterTemplateIds: row.blaster_template_ids || [],
+    fillWithFloppers: row.fill_with_floppers === true,
     createdAt: row.created_at,
   };
 }
@@ -65,14 +66,14 @@ router.get("/", async (req, res) => {
 });
 
 router.post("/", async (req, res) => {
-  const { name, image, relationship, dexModifier, conModifier, slugTemplateIds, blasterTemplateIds } = req.body || {};
+  const { name, image, relationship, dexModifier, conModifier, slugTemplateIds, blasterTemplateIds, fillWithFloppers } = req.body || {};
   const error = validateCore({ name, image, relationship, dexModifier, conModifier, slugTemplateIds, blasterTemplateIds });
   if (error) return res.status(400).json({ error });
 
   try {
     const { rows } = await pool.query(
-      `INSERT INTO grunt_templates (name, image, relationship, dex_modifier, con_modifier, slug_template_ids, blaster_template_ids)
-       VALUES ($1, $2, $3, $4, $5, $6, $7)
+      `INSERT INTO grunt_templates (name, image, relationship, dex_modifier, con_modifier, slug_template_ids, blaster_template_ids, fill_with_floppers)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
        RETURNING *`,
       [
         name.trim(),
@@ -82,6 +83,7 @@ router.post("/", async (req, res) => {
         conModifier,
         JSON.stringify(slugTemplateIds),
         JSON.stringify(blasterTemplateIds),
+        fillWithFloppers === true,
       ]
     );
     broadcastAll({ type: "grunt-templates-updated" });
@@ -94,7 +96,7 @@ router.post("/", async (req, res) => {
 
 router.patch("/:id", async (req, res) => {
   const id = Number(req.params.id);
-  const { name, image, relationship, dexModifier, conModifier, slugTemplateIds, blasterTemplateIds } = req.body || {};
+  const { name, image, relationship, dexModifier, conModifier, slugTemplateIds, blasterTemplateIds, fillWithFloppers } = req.body || {};
   const error = validateCore({ name, image, relationship, dexModifier, conModifier, slugTemplateIds, blasterTemplateIds });
   if (error) return res.status(400).json({ error });
 
@@ -102,8 +104,8 @@ router.patch("/:id", async (req, res) => {
     const { rows } = await pool.query(
       `UPDATE grunt_templates SET
         name = $1, image = $2, relationship = $3, dex_modifier = $4, con_modifier = $5,
-        slug_template_ids = $6, blaster_template_ids = $7
-       WHERE id = $8
+        slug_template_ids = $6, blaster_template_ids = $7, fill_with_floppers = $8
+       WHERE id = $9
        RETURNING *`,
       [
         name.trim(),
@@ -113,6 +115,7 @@ router.patch("/:id", async (req, res) => {
         conModifier,
         JSON.stringify(slugTemplateIds),
         JSON.stringify(blasterTemplateIds),
+        fillWithFloppers === true,
         id,
       ]
     );

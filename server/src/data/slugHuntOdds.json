@@ -23,22 +23,22 @@
       {
         "name": "Cindermite",
         "type": "Fire",
-        "chance": 4.1
+        "chance": 4.0
       },
       {
         "name": "Embertick",
         "type": "Fire",
-        "chance": 3.9
+        "chance": 3.7
       },
       {
         "name": "Coalpup",
         "type": "Fire",
-        "chance": 3.5
+        "chance": 3.4
       },
       {
         "name": "Echo-ash",
         "type": "Fire",
-        "chance": 3.3
+        "chance": 3.2
       },
       {
         "name": "Firenzar",
@@ -98,16 +98,16 @@
       {
         "name": "Rivetling",
         "type": "Metal",
-        "chance": 1.5
-      },
-      {
-        "name": "Forgesmelter",
-        "type": "Fire",
         "chance": 1.4
       },
       {
         "name": "Cobblet",
         "type": "Metal",
+        "chance": 1.3
+      },
+      {
+        "name": "Forgesmelter",
+        "type": "Fire",
         "chance": 1.3
       },
       {
@@ -121,17 +121,17 @@
         "chance": 1.3
       },
       {
-        "name": "Spark Mite",
-        "type": "Electricity",
-        "chance": 1.3
-      },
-      {
         "name": "Emberblade",
         "type": "Fire",
         "chance": 1.2
       },
       {
-        "name": "Zaplet",
+        "name": "Simmer",
+        "type": "Fire",
+        "chance": 1.2
+      },
+      {
+        "name": "Spark Mite",
         "type": "Electricity",
         "chance": 1.2
       },
@@ -151,9 +151,9 @@
         "chance": 1.1
       },
       {
-        "name": "Cairnback",
-        "type": "Earth",
-        "chance": 1.0
+        "name": "Zaplet",
+        "type": "Electricity",
+        "chance": 1.1
       },
       {
         "name": "Capacitron",
@@ -169,6 +169,11 @@
         "name": "Joulet",
         "type": "Electricity",
         "chance": 1.0
+      },
+      {
+        "name": "Cairnback",
+        "type": "Earth",
+        "chance": 0.9
       },
       {
         "name": "Cinderwyrm",
@@ -188,11 +193,6 @@
       {
         "name": "Polero",
         "type": "Metal",
-        "chance": 0.9
-      },
-      {
-        "name": "Tormato",
-        "type": "Air",
         "chance": 0.9
       },
       {
@@ -216,11 +216,6 @@
         "chance": 0.8
       },
       {
-        "name": "Magnetis",
-        "type": "Metal",
-        "chance": 0.8
-      },
-      {
         "name": "Murkling",
         "type": "Dark",
         "chance": 0.8
@@ -238,6 +233,11 @@
       {
         "name": "Tazerling",
         "type": "Electricity",
+        "chance": 0.8
+      },
+      {
+        "name": "Tormato",
+        "type": "Air",
         "chance": 0.8
       },
       {
@@ -283,6 +283,11 @@
       {
         "name": "Lumebug",
         "type": "Light",
+        "chance": 0.7
+      },
+      {
+        "name": "Magnetis",
+        "type": "Metal",
         "chance": 0.7
       },
       {
@@ -346,11 +351,6 @@
         "chance": 0.5
       },
       {
-        "name": "Fizzlet",
-        "type": "Energy",
-        "chance": 0.5
-      },
-      {
         "name": "Galecrow",
         "type": "Air",
         "chance": 0.5
@@ -398,6 +398,11 @@
       {
         "name": "Duskfang",
         "type": "Dark",
+        "chance": 0.4
+      },
+      {
+        "name": "Fizzlet",
+        "type": "Energy",
         "chance": 0.4
       },
       {
@@ -756,6 +761,11 @@
         "chance": 0.1
       },
       {
+        "name": "Vitrel",
+        "type": "Unique",
+        "chance": 0.1
+      },
+      {
         "name": "Voltarch",
         "type": "Electricity",
         "chance": 0.1
@@ -775,12 +785,12 @@
       {
         "name": "Cindermite",
         "type": "Fire",
-        "chance": 2.4
+        "chance": 2.3
       },
       {
         "name": "Echo-ash",
         "type": "Fire",
-        "chance": 2.4
+        "chance": 2.3
       },
       {
         "name": "Pressure Tick",
@@ -803,16 +813,6 @@
         "chance": 2.0
       },
       {
-        "name": "Tremorock",
-        "type": "Earth",
-        "chance": 2.0
-      },
-      {
-        "name": "Dustkin",
-        "type": "Earth",
-        "chance": 1.9
-      },
-      {
         "name": "Gazzer",
         "type": "Air",
         "chance": 1.9
@@ -823,23 +823,28 @@
         "chance": 1.9
       },
       {
-        "name": "Whirlet",
-        "type": "Air",
+        "name": "Tremorock",
+        "type": "Earth",
         "chance": 1.9
       },
       {
-        "name": "Hoverbug",
-        "type": "Air",
+        "name": "Dustkin",
+        "type": "Earth",
         "chance": 1.8
       },
       {
         "name": "Embertick",
         "type": "Fire",
-        "chance": 1.7
+        "chance": 1.8
       },
       {
-        "name": "Firenzar",
-        "type": "Fire",
+        "name": "Whirlet",
+        "type": "Air",
+        "chance": 1.8
+      },
+      {
+        "name": "Hoverbug",
+        "type": "Air",
         "chance": 1.7
       },
       {
@@ -850,6 +855,11 @@
       {
         "name": "Crystalyd",
         "type": "Earth",
+        "chance": 1.6
+      },
+      {
+        "name": "Firenzar",
+        "type": "Fire",
         "chance": 1.6
       },
       {
@@ -1048,6 +1058,11 @@
         "chance": 0.7
       },
       {
+        "name": "Simmer",
+        "type": "Fire",
+        "chance": 0.7
+      },
+      {
         "name": "Tazerling",
         "type": "Electricity",
         "chance": 0.7
@@ -1103,11 +1118,6 @@
         "chance": 0.5
       },
       {
-        "name": "Bladier",
-        "type": "Metal",
-        "chance": 0.5
-      },
-      {
         "name": "Cumulonid",
         "type": "Air",
         "chance": 0.5
@@ -1158,11 +1168,6 @@
         "chance": 0.5
       },
       {
-        "name": "Thresher",
-        "type": "Metal",
-        "chance": 0.5
-      },
-      {
         "name": "Xmitter",
         "type": "Electricity",
         "chance": 0.5
@@ -1174,6 +1179,11 @@
       },
       {
         "name": "Armashelt",
+        "type": "Metal",
+        "chance": 0.4
+      },
+      {
+        "name": "Bladier",
         "type": "Metal",
         "chance": 0.4
       },
@@ -1230,6 +1240,11 @@
       {
         "name": "Tetherling",
         "type": "Unique",
+        "chance": 0.4
+      },
+      {
+        "name": "Thresher",
+        "type": "Metal",
         "chance": 0.4
       },
       {
@@ -1523,6 +1538,11 @@
         "chance": 0.1
       },
       {
+        "name": "Vitrel",
+        "type": "Unique",
+        "chance": 0.1
+      },
+      {
         "name": "Voltarch",
         "type": "Electricity",
         "chance": 0.1
@@ -1535,6 +1555,11 @@
     ],
     "Ashfall Rift": [
       {
+        "name": "Tremorock",
+        "type": "Earth",
+        "chance": 2.7
+      },
+      {
         "name": "Crystalyd",
         "type": "Earth",
         "chance": 2.5
@@ -1543,11 +1568,6 @@
         "name": "Echo-ash",
         "type": "Fire",
         "chance": 2.5
-      },
-      {
-        "name": "Tremorock",
-        "type": "Earth",
-        "chance": 2.4
       },
       {
         "name": "Hop Rock",
@@ -1580,23 +1600,23 @@
         "chance": 1.8
       },
       {
-        "name": "Driftmoth",
-        "type": "Air",
-        "chance": 1.7
-      },
-      {
         "name": "Dustkin",
         "type": "Earth",
         "chance": 1.7
       },
       {
-        "name": "Fluffwing",
-        "type": "Air",
-        "chance": 1.7
-      },
-      {
         "name": "Coalpup",
         "type": "Fire",
+        "chance": 1.6
+      },
+      {
+        "name": "Driftmoth",
+        "type": "Air",
+        "chance": 1.6
+      },
+      {
+        "name": "Fluffwing",
+        "type": "Air",
         "chance": 1.6
       },
       {
@@ -1620,11 +1640,6 @@
         "chance": 1.5
       },
       {
-        "name": "Whirlet",
-        "type": "Air",
-        "chance": 1.5
-      },
-      {
         "name": "Cairnback",
         "type": "Earth",
         "chance": 1.4
@@ -1632,11 +1647,6 @@
       {
         "name": "Dimmite",
         "type": "Dark",
-        "chance": 1.4
-      },
-      {
-        "name": "Firenzar",
-        "type": "Fire",
         "chance": 1.4
       },
       {
@@ -1650,8 +1660,18 @@
         "chance": 1.4
       },
       {
+        "name": "Whirlet",
+        "type": "Air",
+        "chance": 1.4
+      },
+      {
         "name": "Dusklet",
         "type": "Dark",
+        "chance": 1.3
+      },
+      {
+        "name": "Firenzar",
+        "type": "Fire",
         "chance": 1.3
       },
       {
@@ -1715,11 +1735,6 @@
         "chance": 1.0
       },
       {
-        "name": "Cobblet",
-        "type": "Metal",
-        "chance": 0.9
-      },
-      {
         "name": "Eclipsling",
         "type": "Dark",
         "chance": 0.9
@@ -1760,6 +1775,11 @@
         "chance": 0.8
       },
       {
+        "name": "Cobblet",
+        "type": "Metal",
+        "chance": 0.8
+      },
+      {
         "name": "Forgesmelter",
         "type": "Fire",
         "chance": 0.8
@@ -1772,11 +1792,6 @@
       {
         "name": "Infurnus",
         "type": "Fire",
-        "chance": 0.8
-      },
-      {
-        "name": "Polero",
-        "type": "Metal",
         "chance": 0.8
       },
       {
@@ -1830,14 +1845,14 @@
         "chance": 0.7
       },
       {
-        "name": "Titanite",
-        "type": "Earth",
+        "name": "Polero",
+        "type": "Metal",
         "chance": 0.7
       },
       {
-        "name": "Cinderwyrm",
-        "type": "Fire",
-        "chance": 0.6
+        "name": "Titanite",
+        "type": "Earth",
+        "chance": 0.7
       },
       {
         "name": "Duskfang",
@@ -1860,6 +1875,11 @@
         "chance": 0.6
       },
       {
+        "name": "Simmer",
+        "type": "Fire",
+        "chance": 0.6
+      },
+      {
         "name": "Slicksilver",
         "type": "Metal",
         "chance": 0.6
@@ -1875,13 +1895,8 @@
         "chance": 0.6
       },
       {
-        "name": "Arcwhip",
-        "type": "Electricity",
-        "chance": 0.5
-      },
-      {
-        "name": "Bladier",
-        "type": "Metal",
+        "name": "Cinderwyrm",
+        "type": "Fire",
         "chance": 0.5
       },
       {
@@ -1905,18 +1920,23 @@
         "chance": 0.5
       },
       {
-        "name": "Thresher",
-        "type": "Metal",
-        "chance": 0.5
-      },
-      {
         "name": "Whisperling",
         "type": "Psychic",
         "chance": 0.5
       },
       {
+        "name": "Arcwhip",
+        "type": "Electricity",
+        "chance": 0.4
+      },
+      {
         "name": "Beaconel",
         "type": "Light",
+        "chance": 0.4
+      },
+      {
+        "name": "Bladier",
+        "type": "Metal",
         "chance": 0.4
       },
       {
@@ -1967,6 +1987,11 @@
       {
         "name": "Tectonyx",
         "type": "Earth",
+        "chance": 0.4
+      },
+      {
+        "name": "Thresher",
+        "type": "Metal",
         "chance": 0.4
       },
       {
@@ -2295,6 +2320,11 @@
         "chance": 0.1
       },
       {
+        "name": "Vitrel",
+        "type": "Unique",
+        "chance": 0.1
+      },
+      {
         "name": "Voltarch",
         "type": "Electricity",
         "chance": 0.1
@@ -2309,17 +2339,17 @@
       {
         "name": "Spark Mite",
         "type": "Electricity",
-        "chance": 3.6
+        "chance": 3.5
       },
       {
         "name": "Cobblet",
         "type": "Metal",
-        "chance": 3.5
+        "chance": 3.4
       },
       {
         "name": "Zaplet",
         "type": "Electricity",
-        "chance": 3.3
+        "chance": 3.2
       },
       {
         "name": "Boltling",
@@ -2432,11 +2462,6 @@
         "chance": 1.3
       },
       {
-        "name": "Fizzlet",
-        "type": "Energy",
-        "chance": 1.3
-      },
-      {
         "name": "Neotox",
         "type": "Toxic",
         "chance": 1.3
@@ -2449,6 +2474,11 @@
       {
         "name": "Firenzar",
         "type": "Fire",
+        "chance": 1.2
+      },
+      {
+        "name": "Fizzlet",
+        "type": "Energy",
         "chance": 1.2
       },
       {
@@ -2597,6 +2627,11 @@
         "chance": 0.5
       },
       {
+        "name": "Simmer",
+        "type": "Fire",
+        "chance": 0.5
+      },
+      {
         "name": "Cinderwyrm",
         "type": "Fire",
         "chance": 0.4
@@ -2612,11 +2647,6 @@
         "chance": 0.4
       },
       {
-        "name": "Flopper",
-        "type": "None",
-        "chance": 0.4
-      },
-      {
         "name": "Gazzer",
         "type": "Air",
         "chance": 0.4
@@ -2624,11 +2654,6 @@
       {
         "name": "Gustlet",
         "type": "Air",
-        "chance": 0.4
-      },
-      {
-        "name": "Hypnogrif",
-        "type": "Psychic",
         "chance": 0.4
       },
       {
@@ -2692,6 +2717,11 @@
         "chance": 0.3
       },
       {
+        "name": "Flopper",
+        "type": "None",
+        "chance": 0.3
+      },
+      {
         "name": "Glintmoth",
         "type": "Light",
         "chance": 0.3
@@ -2712,6 +2742,11 @@
         "chance": 0.3
       },
       {
+        "name": "Hypnogrif",
+        "type": "Psychic",
+        "chance": 0.3
+      },
+      {
         "name": "Lumebug",
         "type": "Light",
         "chance": 0.3
@@ -2719,11 +2754,6 @@
       {
         "name": "Phantasmo",
         "type": "Psychic",
-        "chance": 0.3
-      },
-      {
-        "name": "Phosphora",
-        "type": "Light",
         "chance": 0.3
       },
       {
@@ -2797,6 +2827,11 @@
         "chance": 0.2
       },
       {
+        "name": "Phosphora",
+        "type": "Light",
+        "chance": 0.2
+      },
+      {
         "name": "Plaguebell",
         "type": "Toxic",
         "chance": 0.2
@@ -2824,6 +2859,11 @@
       {
         "name": "Tremorock",
         "type": "Earth",
+        "chance": 0.2
+      },
+      {
+        "name": "Vitrel",
+        "type": "Unique",
         "chance": 0.2
       },
       {
@@ -3364,11 +3404,6 @@
         "chance": 0.7
       },
       {
-        "name": "Tazerling",
-        "type": "Electricity",
-        "chance": 0.7
-      },
-      {
         "name": "Xmitter",
         "type": "Electricity",
         "chance": 0.7
@@ -3451,6 +3486,11 @@
       {
         "name": "Speedstinger",
         "type": "Metal",
+        "chance": 0.6
+      },
+      {
+        "name": "Tazerling",
+        "type": "Electricity",
         "chance": 0.6
       },
       {
@@ -3569,11 +3609,6 @@
         "chance": 0.3
       },
       {
-        "name": "Mindmote",
-        "type": "Psychic",
-        "chance": 0.3
-      },
-      {
         "name": "Mirage Coil",
         "type": "Light",
         "chance": 0.3
@@ -3596,6 +3631,11 @@
       {
         "name": "Rubblerunt",
         "type": "Earth",
+        "chance": 0.3
+      },
+      {
+        "name": "Vitrel",
+        "type": "Unique",
         "chance": 0.3
       },
       {
@@ -3631,11 +3671,6 @@
       {
         "name": "Meduslug",
         "type": "Psychic",
-        "chance": 0.2
-      },
-      {
-        "name": "Neotox",
-        "type": "Toxic",
         "chance": 0.2
       },
       {
@@ -3834,7 +3869,17 @@
         "chance": 0.1
       },
       {
+        "name": "Mindmote",
+        "type": "Psychic",
+        "chance": 0.1
+      },
+      {
         "name": "Necrobloom",
+        "type": "Toxic",
+        "chance": 0.1
+      },
+      {
+        "name": "Neotox",
         "type": "Toxic",
         "chance": 0.1
       },
@@ -3866,6 +3911,11 @@
       {
         "name": "Sapheart",
         "type": "Healing",
+        "chance": 0.1
+      },
+      {
+        "name": "Simmer",
+        "type": "Fire",
         "chance": 0.1
       },
       {
@@ -4728,11 +4778,6 @@
         "chance": 2.2
       },
       {
-        "name": "Fernwick",
-        "type": "Plant",
-        "chance": 2.1
-      },
-      {
         "name": "Puffshroom",
         "type": "Plant",
         "chance": 2.1
@@ -4740,6 +4785,11 @@
       {
         "name": "Driftmoth",
         "type": "Air",
+        "chance": 2.0
+      },
+      {
+        "name": "Fernwick",
+        "type": "Plant",
         "chance": 2.0
       },
       {
@@ -5565,6 +5615,11 @@
       {
         "name": "Torrentail",
         "type": "Water",
+        "chance": 0.1
+      },
+      {
+        "name": "Vitrel",
+        "type": "Unique",
         "chance": 0.1
       },
       {
@@ -5880,11 +5935,6 @@
         "chance": 0.5
       },
       {
-        "name": "Sapheart",
-        "type": "Healing",
-        "chance": 0.5
-      },
-      {
         "name": "Spark Mite",
         "type": "Electricity",
         "chance": 0.5
@@ -5932,6 +5982,11 @@
       {
         "name": "Sagepaw",
         "type": "Psychic",
+        "chance": 0.4
+      },
+      {
+        "name": "Sapheart",
+        "type": "Healing",
         "chance": 0.4
       },
       {
@@ -6440,6 +6495,11 @@
         "chance": 0.1
       },
       {
+        "name": "Vitrel",
+        "type": "Unique",
+        "chance": 0.1
+      },
+      {
         "name": "Voidmaw",
         "type": "Dark",
         "chance": 0.1
@@ -6477,14 +6537,14 @@
         "chance": 2.4
       },
       {
-        "name": "Bubbaleone",
-        "type": "Water",
-        "chance": 2.3
-      },
-      {
         "name": "Gustlet",
         "type": "Air",
         "chance": 2.2
+      },
+      {
+        "name": "Bubbaleone",
+        "type": "Water",
+        "chance": 2.1
       },
       {
         "name": "Hoverbug",
@@ -7107,6 +7167,11 @@
         "chance": 0.2
       },
       {
+        "name": "Vitrel",
+        "type": "Unique",
+        "chance": 0.2
+      },
+      {
         "name": "Voidmaw",
         "type": "Dark",
         "chance": 0.2
@@ -7336,12 +7401,12 @@
       {
         "name": "Dreamwisp",
         "type": "Psychic",
-        "chance": 1.6
+        "chance": 1.5
       },
       {
         "name": "Echoling",
         "type": "Psychic",
-        "chance": 1.6
+        "chance": 1.5
       },
       {
         "name": "Fizzlet",
@@ -7394,6 +7459,11 @@
         "chance": 1.2
       },
       {
+        "name": "Nibblet",
+        "type": "Unique",
+        "chance": 1.2
+      },
+      {
         "name": "Polero",
         "type": "Metal",
         "chance": 1.2
@@ -7421,11 +7491,6 @@
       {
         "name": "Mildewmite",
         "type": "Toxic",
-        "chance": 1.1
-      },
-      {
-        "name": "Nibblet",
-        "type": "Unique",
         "chance": 1.1
       },
       {
@@ -7609,11 +7674,6 @@
         "chance": 0.5
       },
       {
-        "name": "Dustkin",
-        "type": "Earth",
-        "chance": 0.5
-      },
-      {
         "name": "Gantrix",
         "type": "Unique",
         "chance": 0.5
@@ -7689,6 +7749,11 @@
         "chance": 0.4
       },
       {
+        "name": "Dustkin",
+        "type": "Earth",
+        "chance": 0.4
+      },
+      {
         "name": "Eclipsling",
         "type": "Dark",
         "chance": 0.4
@@ -7754,11 +7819,6 @@
         "chance": 0.3
       },
       {
-        "name": "Gloomstalk",
-        "type": "Dark",
-        "chance": 0.3
-      },
-      {
         "name": "Hop Rock",
         "type": "Earth",
         "chance": 0.3
@@ -7774,11 +7834,6 @@
         "chance": 0.3
       },
       {
-        "name": "Negashade",
-        "type": "Dark",
-        "chance": 0.3
-      },
-      {
         "name": "Rammstone",
         "type": "Earth",
         "chance": 0.3
@@ -7786,6 +7841,11 @@
       {
         "name": "Sand Angler",
         "type": "Earth",
+        "chance": 0.3
+      },
+      {
+        "name": "Vitrel",
+        "type": "Unique",
         "chance": 0.3
       },
       {
@@ -7854,6 +7914,11 @@
         "chance": 0.2
       },
       {
+        "name": "Gloomstalk",
+        "type": "Dark",
+        "chance": 0.2
+      },
+      {
         "name": "Hacksaw",
         "type": "Plant",
         "chance": 0.2
@@ -7876,6 +7941,11 @@
       {
         "name": "Mendlet",
         "type": "Healing",
+        "chance": 0.2
+      },
+      {
+        "name": "Negashade",
+        "type": "Dark",
         "chance": 0.2
       },
       {
@@ -8124,6 +8194,11 @@
         "chance": 0.1
       },
       {
+        "name": "Simmer",
+        "type": "Fire",
+        "chance": 0.1
+      },
+      {
         "name": "Snaptrap",
         "type": "Unique",
         "chance": 0.1
@@ -8193,7 +8268,7 @@
       {
         "name": "Nibblet",
         "type": "Unique",
-        "chance": 3.9
+        "chance": 3.7
       },
       {
         "name": "Mindmote",
@@ -8208,7 +8283,7 @@
       {
         "name": "Whisperling",
         "type": "Psychic",
-        "chance": 3.0
+        "chance": 2.9
       },
       {
         "name": "Dreamwisp",
@@ -8226,13 +8301,13 @@
         "chance": 2.3
       },
       {
-        "name": "Thugglet",
-        "type": "Psychic",
-        "chance": 2.1
-      },
-      {
         "name": "Fizzlet",
         "type": "Energy",
+        "chance": 2.0
+      },
+      {
+        "name": "Thugglet",
+        "type": "Psychic",
         "chance": 2.0
       },
       {
@@ -8356,11 +8431,6 @@
         "chance": 1.1
       },
       {
-        "name": "Spark Mite",
-        "type": "Electricity",
-        "chance": 1.1
-      },
-      {
         "name": "Arachnet",
         "type": "Unique",
         "chance": 1.0
@@ -8373,6 +8443,11 @@
       {
         "name": "Radiance",
         "type": "Light",
+        "chance": 1.0
+      },
+      {
+        "name": "Spark Mite",
+        "type": "Electricity",
         "chance": 1.0
       },
       {
@@ -8553,6 +8628,11 @@
       {
         "name": "Thresher",
         "type": "Metal",
+        "chance": 0.5
+      },
+      {
+        "name": "Vitrel",
+        "type": "Unique",
         "chance": 0.5
       },
       {
@@ -8958,11 +9038,6 @@
         "chance": 1.2
       },
       {
-        "name": "Brookling",
-        "type": "Water",
-        "chance": 1.2
-      },
-      {
         "name": "Driftmoth",
         "type": "Air",
         "chance": 1.2
@@ -8976,6 +9051,11 @@
         "name": "Neotox",
         "type": "Toxic",
         "chance": 1.2
+      },
+      {
+        "name": "Brookling",
+        "type": "Water",
+        "chance": 1.1
       },
       {
         "name": "Hacksaw",
@@ -9693,6 +9773,11 @@
         "chance": 0.1
       },
       {
+        "name": "Vitrel",
+        "type": "Unique",
+        "chance": 0.1
+      },
+      {
         "name": "Voltarch",
         "type": "Electricity",
         "chance": 0.1
@@ -9725,6 +9810,11 @@
         "chance": 2.4
       },
       {
+        "name": "Rivetling",
+        "type": "Metal",
+        "chance": 2.4
+      },
+      {
         "name": "Dusklet",
         "type": "Dark",
         "chance": 2.3
@@ -9732,11 +9822,6 @@
       {
         "name": "Murkling",
         "type": "Dark",
-        "chance": 2.3
-      },
-      {
-        "name": "Rivetling",
-        "type": "Metal",
         "chance": 2.3
       },
       {
@@ -9762,7 +9847,7 @@
       {
         "name": "Flickerbit",
         "type": "Energy",
-        "chance": 1.9
+        "chance": 1.8
       },
       {
         "name": "Polero",
@@ -9782,11 +9867,6 @@
       {
         "name": "Glowdab",
         "type": "Light",
-        "chance": 1.6
-      },
-      {
-        "name": "Magnetis",
-        "type": "Metal",
         "chance": 1.6
       },
       {
@@ -9817,6 +9897,11 @@
       {
         "name": "Lumebug",
         "type": "Light",
+        "chance": 1.5
+      },
+      {
+        "name": "Magnetis",
+        "type": "Metal",
         "chance": 1.5
       },
       {
@@ -9890,16 +9975,6 @@
         "chance": 1.1
       },
       {
-        "name": "Gloomstalk",
-        "type": "Dark",
-        "chance": 1.0
-      },
-      {
-        "name": "Negashade",
-        "type": "Dark",
-        "chance": 1.0
-      },
-      {
         "name": "Xmitter",
         "type": "Electricity",
         "chance": 1.0
@@ -9917,6 +9992,16 @@
       {
         "name": "Geoshard",
         "type": "Earth",
+        "chance": 0.9
+      },
+      {
+        "name": "Gloomstalk",
+        "type": "Dark",
+        "chance": 0.9
+      },
+      {
+        "name": "Negashade",
+        "type": "Dark",
         "chance": 0.9
       },
       {
@@ -10210,6 +10295,11 @@
         "chance": 0.2
       },
       {
+        "name": "Simmer",
+        "type": "Fire",
+        "chance": 0.2
+      },
+      {
         "name": "Tectonyx",
         "type": "Earth",
         "chance": 0.2
@@ -10340,6 +10430,11 @@
         "chance": 0.1
       },
       {
+        "name": "Vitrel",
+        "type": "Unique",
+        "chance": 0.1
+      },
+      {
         "name": "Voltarch",
         "type": "Electricity",
         "chance": 0.1
@@ -10367,12 +10462,12 @@
         "chance": 3.0
       },
       {
-        "name": "Crystalyd",
+        "name": "Tremorock",
         "type": "Earth",
-        "chance": 2.9
+        "chance": 3.0
       },
       {
-        "name": "Tremorock",
+        "name": "Crystalyd",
         "type": "Earth",
         "chance": 2.9
       },
@@ -10477,23 +10572,23 @@
         "chance": 1.4
       },
       {
-        "name": "Dusklet",
-        "type": "Dark",
-        "chance": 1.3
-      },
-      {
         "name": "Makobreaker",
         "type": "Metal",
         "chance": 1.3
       },
       {
-        "name": "Murkling",
+        "name": "Dusklet",
         "type": "Dark",
-        "chance": 1.3
+        "chance": 1.2
       },
       {
         "name": "Glowdab",
         "type": "Light",
+        "chance": 1.2
+      },
+      {
+        "name": "Murkling",
+        "type": "Dark",
         "chance": 1.2
       },
       {
@@ -11067,6 +11162,11 @@
         "chance": 0.1
       },
       {
+        "name": "Vitrel",
+        "type": "Unique",
+        "chance": 0.1
+      },
+      {
         "name": "Voltarch",
         "type": "Electricity",
         "chance": 0.1
@@ -11104,11 +11204,6 @@
         "chance": 2.4
       },
       {
-        "name": "Dimmite",
-        "type": "Dark",
-        "chance": 2.3
-      },
-      {
         "name": "Fizzlet",
         "type": "Energy",
         "chance": 2.3
@@ -11116,6 +11211,11 @@
       {
         "name": "Cobblet",
         "type": "Metal",
+        "chance": 2.2
+      },
+      {
+        "name": "Dimmite",
+        "type": "Dark",
         "chance": 2.2
       },
       {
@@ -11199,11 +11299,6 @@
         "chance": 1.3
       },
       {
-        "name": "Magnetis",
-        "type": "Metal",
-        "chance": 1.3
-      },
-      {
         "name": "Negashade",
         "type": "Dark",
         "chance": 1.3
@@ -11221,6 +11316,11 @@
       {
         "name": "Crystalyd",
         "type": "Earth",
+        "chance": 1.2
+      },
+      {
+        "name": "Magnetis",
+        "type": "Metal",
         "chance": 1.2
       },
       {
@@ -11714,6 +11814,11 @@
         "chance": 0.1
       },
       {
+        "name": "Simmer",
+        "type": "Fire",
+        "chance": 0.1
+      },
+      {
         "name": "Slyren",
         "type": "Psychic",
         "chance": 0.1
@@ -11726,6 +11831,11 @@
       {
         "name": "Solaris",
         "type": "Light",
+        "chance": 0.1
+      },
+      {
+        "name": "Vitrel",
+        "type": "Unique",
         "chance": 0.1
       },
       {
@@ -11763,7 +11873,7 @@
       {
         "name": "Frostbit",
         "type": "Ice",
-        "chance": 2.4
+        "chance": 2.3
       },
       {
         "name": "Frostcrawler",
@@ -11771,14 +11881,14 @@
         "chance": 2.2
       },
       {
-        "name": "Hailstrike",
+        "name": "Narwhaddle",
         "type": "Ice",
         "chance": 2.2
       },
       {
-        "name": "Narwhaddle",
+        "name": "Hailstrike",
         "type": "Ice",
-        "chance": 2.2
+        "chance": 2.1
       },
       {
         "name": "Spark Mite",
@@ -11881,11 +11991,6 @@
         "chance": 1.0
       },
       {
-        "name": "Bumblob",
-        "type": "None",
-        "chance": 1.0
-      },
-      {
         "name": "Clinker",
         "type": "Metal",
         "chance": 1.0
@@ -11899,6 +12004,11 @@
         "name": "Mindmote",
         "type": "Psychic",
         "chance": 1.0
+      },
+      {
+        "name": "Bumblob",
+        "type": "None",
+        "chance": 0.9
       },
       {
         "name": "Cartridgeling",
@@ -12416,6 +12526,11 @@
         "chance": 0.2
       },
       {
+        "name": "Vitrel",
+        "type": "Unique",
+        "chance": 0.2
+      },
+      {
         "name": "Voidmaw",
         "type": "Dark",
         "chance": 0.2
@@ -12561,6 +12676,11 @@
         "chance": 0.1
       },
       {
+        "name": "Simmer",
+        "type": "Fire",
+        "chance": 0.1
+      },
+      {
         "name": "Sinkmaw",
         "type": "Earth",
         "chance": 0.1
@@ -12628,11 +12748,6 @@
         "chance": 2.8
       },
       {
-        "name": "Dimmite",
-        "type": "Dark",
-        "chance": 2.7
-      },
-      {
         "name": "Cobblet",
         "type": "Metal",
         "chance": 2.6
@@ -12646,6 +12761,11 @@
         "name": "Wraithlet",
         "type": "Dark",
         "chance": 2.6
+      },
+      {
+        "name": "Dimmite",
+        "type": "Dark",
+        "chance": 2.3
       },
       {
         "name": "Boltling",
@@ -13058,6 +13178,11 @@
         "chance": 0.3
       },
       {
+        "name": "Vitrel",
+        "type": "Unique",
+        "chance": 0.3
+      },
+      {
         "name": "Chronix",
         "type": "Energy",
         "chance": 0.2
@@ -13254,6 +13379,11 @@
       },
       {
         "name": "Regulator",
+        "type": "Fire",
+        "chance": 0.1
+      },
+      {
+        "name": "Simmer",
         "type": "Fire",
         "chance": 0.1
       },

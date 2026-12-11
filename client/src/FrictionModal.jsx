@@ -1,6 +1,7 @@
 import { HandGrabbingIcon, WavesIcon } from "@phosphor-icons/react";
 import "./SlugManagement.css";
 import "./SlugActionModal.css";
+import { slugLabel } from "./slugData.js";
 
 // Psi's friction_shift: which friction to apply to whoever this hits --
 // always a debuff, no self-target buff reading here (unlike Perplexus's
@@ -18,7 +19,7 @@ export default function FrictionModal({ slug, onPick, onClose }) {
   return (
     <div className="slug-modal-backdrop" onClick={onClose}>
       <div className="slug-modal slug-action-modal" onClick={(e) => e.stopPropagation()}>
-        <h2>{slug.name}</h2>
+        <h2>{slugLabel(slug)}</h2>
         <p className="slug-action-modal-hint">Crank the target's friction up or down -- which way?</p>
         <div className="slug-action-grid">
           {EFFECTS.map((e) => {

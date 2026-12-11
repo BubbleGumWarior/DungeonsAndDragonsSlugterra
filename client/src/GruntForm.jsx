@@ -15,6 +15,7 @@ function fromInitial(initial) {
     conModifier: Number.isInteger(initial?.conModifier) ? initial.conModifier : 0,
     slugTemplateIds: Array.isArray(initial?.slugTemplateIds) ? [...initial.slugTemplateIds] : [],
     blasterTemplateIds: Array.isArray(initial?.blasterTemplateIds) ? [...initial.blasterTemplateIds] : [],
+    fillWithFloppers: initial?.fillWithFloppers === true,
   };
 }
 
@@ -65,6 +66,7 @@ export default function GruntForm({ initialValues, slugTemplates, blasterTemplat
         conModifier: fields.conModifier,
         slugTemplateIds: fields.slugTemplateIds,
         blasterTemplateIds: fields.blasterTemplateIds,
+        fillWithFloppers: fields.fillWithFloppers,
       });
     } catch (err) {
       setError(err.message || "Something went wrong.");
@@ -214,8 +216,9 @@ export default function GruntForm({ initialValues, slugTemplates, blasterTemplat
               </p>
             </div>
             <p className="slugpick-meter-note">
-              Each grunt sent into a fight fills its whole magazine by rolling from this pool, leaning toward the
-              commoner, lower-rarity picks. A slug can come up more than once, so the pool needs no magazine limit.
+              {fields.fillWithFloppers
+                ? "Each grunt sent into a fight carries every pooled slug once, and Floppers fill the rest of its magazine. A pool bigger than the magazine is rolled from instead, leaning toward the commoner, lower-rarity picks."
+                : "Each grunt sent into a fight fills its whole magazine by rolling from this pool, leaning toward the commoner, lower-rarity picks. A slug can come up more than once, so the pool needs no magazine limit."}
             </p>
           </section>
 
@@ -232,6 +235,14 @@ export default function GruntForm({ initialValues, slugTemplates, blasterTemplat
                   onClick={() => update("slugTemplateIds", slugTemplates.map((t) => t.id))}
                 >
                   Add all slugs
+                </button>
+                <button
+                  type="button"
+                  className="slugpick-bulk-btn"
+                  aria-pressed={fields.fillWithFloppers}
+                  onClick={() => update("fillWithFloppers", !fields.fillWithFloppers)}
+                >
+                  Fill with Floppers
                 </button>
                 <button
                   type="button"

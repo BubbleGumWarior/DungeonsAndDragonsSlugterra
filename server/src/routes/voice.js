@@ -1,5 +1,9 @@
 import { Router } from "express";
+import fs from "node:fs/promises";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { requireAuth } from "../middleware/auth.js";
+import { requireDmView } from "../roles.js";
 
 const router = Router();
 
@@ -67,6 +71,59 @@ router.get("/turn-credentials", async (req, res) => {
   } catch (err) {
     console.error("Could not fetch TURN credentials:", err);
     res.status(502).json({ error: "Could not fetch TURN credentials." });
+  }
+});
+
+// Flight recorder for voice chat (client/src/voiceHealth.js). Audio never
+// passes through this server, so these client reports are the only way to see
+// who isn't hearing whom. One JSON line each; read with
+// scripts/voice-report.mjs. Rolls over so it can't grow without bound.
+const HEALTH_LOG = process.env.VOICE_HEALTH_LOG || path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../voice-health.log");
+const HEALTH_LOG_MAX_BYTES = 10 * 1024 * 1024;
+
+// Each caller's newest report, for the DM's connection indicator.
+const REPORT_FRESH_MS = 15_000; // clients report every 5s
+const latestReports = new Map(); // userId -> { at, peers }
+
+// A pair is only as good as its worse side: either end seeing it down or
+// relayed is enough to say so.
+const LINK_RANK = { direct: 0, relay: 1, connecting: 2, down: 3 };
+
+function linkStatus(peer) {
+  if (peer.conn === "failed" || peer.conn === "disconnected") return "down";
+  if (peer.conn !== "connected") return "connecting";
+  return String(peer.path).includes("relay") ? "relay" : "direct";
+}
+
+router.get("/links", requireDmView, (req, res) => {
+  const fresh = [...latestReports].filter(([, r]) => Date.now() - r.at < REPORT_FRESH_MS);
+  const reporting = new Set(fresh.map(([userId]) => userId));
+  const pairs = new Map(); // "low-high" -> { a, b, status }
+  for (const [userId, report] of fresh) {
+    for (const peer of report.peers) {
+      const other = Number(peer?.id);
+      if (!Number.isInteger(other)) continue;
+      const [a, b] = [userId, other].sort((x, y) => x - y);
+      const status = linkStatus(peer);
+      const known = pairs.get(`${a}-${b}`);
+      if (!known || LINK_RANK[status] > LINK_RANK[known.status]) pairs.set(`${a}-${b}`, { a, b, status });
+    }
+  }
+  res.json({ reporting: [...reporting], links: [...pairs.values()].filter((p) => p.status !== "direct") });
+});
+
+router.post("/report", async (req, res) => {
+  latestReports.set(Number(req.user.sub), { at: Date.now(), peers: Array.isArray(req.body?.peers) ? req.body.peers : [] });
+  const line = JSON.stringify({ at: new Date().toISOString(), userId: req.user.sub, username: req.user.username, report: req.body });
+  if (line.length > 20_000) return res.status(413).json({ error: "Report too large." });
+  try {
+    const size = await fs.stat(HEALTH_LOG).then((s) => s.size, () => 0);
+    if (size > HEALTH_LOG_MAX_BYTES) await fs.rename(HEALTH_LOG, HEALTH_LOG.replace(/\.log$/, ".old.log"));
+    await fs.appendFile(HEALTH_LOG, `${line}\n`);
+    res.status(204).end();
+  } catch (err) {
+    console.error("Could not write voice health report:", err.message);
+    res.status(500).json({ error: "Could not save the report." });
   }
 });
 

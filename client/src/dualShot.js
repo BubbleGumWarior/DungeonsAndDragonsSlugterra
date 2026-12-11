@@ -4,7 +4,7 @@
 // everything, so a drift here only ever means a wrong preview, never a wrong
 // result. Keep the combo names/summaries and the numbers in sync.
 
-import { loyaltyClashModifier } from "./slugData.js";
+import { loyaltyClashModifier, slugLabel } from "./slugData.js";
 
 export const DUAL_SHOT_MIN_LOYALTY = 3;
 export const DUAL_SHOT_BASE_TYPE = "Twin Slinger";
@@ -50,13 +50,15 @@ export function dualCombo(typeA, typeB) {
 export function dualShotPairError(a, b) {
   if (!a || !b || a.id === b.id) return "Pick two different slugs.";
   for (const s of [a, b]) {
-    if (s.type === "Healing" || s.type === "None") return `${s.name} can't be fired in a dual shot.`;
-    if ((s.loyaltyTier ?? 0) < DUAL_SHOT_MIN_LOYALTY) return `${s.name} isn't loyal enough (needs tier ${DUAL_SHOT_MIN_LOYALTY}+).`;
-    if (s.uncounterable) return `${s.name} is uncounterable.`;
-    if (s.ultraFast) return `${s.name} is ultra-fast.`;
-    if (s.adaptiveStrain) return `${s.name}'s bolt splits into a DNA helix.`;
-    if (s.pounceStrike) return `${s.name}'s bolt stalks and pounces.`;
-    if (s.daggerThrow) return `${s.name} throws a knife.`;
+    if (s.type === "Healing" || s.type === "None") return `${slugLabel(s)} can't be fired in a dual shot.`;
+    if ((s.loyaltyTier ?? 0) < DUAL_SHOT_MIN_LOYALTY) return `${slugLabel(s)} isn't loyal enough (needs tier ${DUAL_SHOT_MIN_LOYALTY}+).`;
+    if (s.uncounterable) return `${slugLabel(s)} is uncounterable.`;
+    if (s.ultraFast) return `${slugLabel(s)} is ultra-fast.`;
+    if (s.adaptiveStrain) return `${slugLabel(s)}'s bolt splits into a DNA helix.`;
+    if (s.pounceStrike) return `${slugLabel(s)}'s bolt stalks and pounces.`;
+    if (s.daggerThrow) return `${slugLabel(s)} throws a knife.`;
+    if (s.fracture) return `${slugLabel(s)} spends its own fractures.`;
+    if (s.simmer) return `${slugLabel(s)} spends its own Heat.`;
   }
   if (a.type === b.type) return "Same element -- needs two different elements.";
   const needsPicker = (s) => Boolean(s.mindScramble || s.frictionShift);
@@ -75,7 +77,9 @@ export function canJoinDualShot(slug) {
     !slug.ultraFast &&
     !slug.adaptiveStrain &&
     !slug.pounceStrike &&
-    !slug.daggerThrow
+    !slug.daggerThrow &&
+    !slug.fracture &&
+    !slug.simmer
   );
 }
 
@@ -91,7 +95,7 @@ export function dualPreview(a, b, { mega = false } = {}) {
   const ampMult = (s, other) => (other.amplifiesPartner ? 3 : 1) * powerOf(s);
   return {
     comboName: combo.name,
-    comboSummary: combo.summary + (amp ? ` ${amp.name} triples its partner's power.` : ""),
+    comboSummary: combo.summary + (amp ? ` ${slugLabel(amp)} triples its partner's power.` : ""),
     power: (ampMult(a, b) + ampMult(b, a)) * (mega ? 2 : 1),
     defense: Math.max(defenseOf(a), defenseOf(b)),
     apCost: Math.max(a.apCost || 0, b.apCost || 0) + 1,

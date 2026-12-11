@@ -13,6 +13,10 @@ import { loyaltyShotsReadout } from "../loyaltyRules.js";
 
 const router = Router();
 
+// Loyalty tier 2 = "Friendly" (see LOYALTY_TIER_LABELS in client/src/slugData.js).
+const NICKNAME_MIN_LOYALTY_TIER = 2;
+const NICKNAME_MAX_LENGTH = 24;
+
 router.use(requireAuth);
 
 // Re-fits its owner's slugs to whatever Tempo Aura they now have (see
@@ -29,6 +33,9 @@ export function toClientSlug(row) {
     templateId: row.template_id,
     userId: row.user_id,
     name: row.name,
+    // The owner's own name for it (Friendly loyalty or better). `name` stays the
+    // species -- that's what the Slugpedia and the DM's editor work from.
+    nickname: row.nickname || null,
     type: row.type,
     protoformImage: row.protoform_image,
     velocityImage: row.velocity_image,
@@ -106,6 +113,8 @@ export function toClientSlug(row) {
     timeSkip: row.time_skip,
     lightningStrike: row.lightning_strike,
     daggerThrow: row.dagger_throw,
+    fracture: row.fracture,
+    simmer: row.simmer,
     ownerCombatantId: row.owner_combatant_id,
     equippedBlasterId: row.equipped_blaster_id,
     magazineSlot: row.magazine_slot,
@@ -367,6 +376,8 @@ router.post("/", requireDmEdit, async (req, res) => {
     timeSkip,
     lightningStrike,
     daggerThrow,
+    fracture,
+    simmer,
   } = req.body || {};
 
   const validation = validateSlugFields({
@@ -419,8 +430,8 @@ router.post("/", requireDmEdit, async (req, res) => {
          pierces_walls, causes_chain, ricochets, ultra_fast, causes_invisible, causes_fear, causes_confusion, trail_wall, clash_tripled,
          cone_blast, spawns_pods, mirage_decoy, star_wall, anchor_zone,
          voids_fire_clash, clears_fire_terrain, causes_disarm, disarm_zone, mind_scramble, swaps_position,
-         friction_shift, crosswind_zone, skips_reload, emotion_surge, uncounterable, damage_tripled, static_mark, tempo_aura, power_surge, heal_over_time, grapple, causes_stun, stalls_slugs, amplifies_partner, pulls_metal, phases_walls, mirrors_clash, surrounds_target, ambush_tripled, summons_plant, causes_burn, massive_aoe, random_statuses, summons_ghost, potent_poison, causes_bleed, life_drain, adaptive_strain, pounce_strike, time_skip, lightning_strike, dagger_throw)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29, $30, $31, $32, $33, $34, $35, $36, $37, $38, $39, $40, $41, $42, $43, $44, $45, $46, $47, $48, $49, $50, $51, $52, $53, $54, $55, $56, $57, $58, $59, $60, $61, $62, $63, $64, $65, $66, $67, $68, $69, $70, $71, $72, $73, $74, $75, $76)
+         friction_shift, crosswind_zone, skips_reload, emotion_surge, uncounterable, damage_tripled, static_mark, tempo_aura, power_surge, heal_over_time, grapple, causes_stun, stalls_slugs, amplifies_partner, pulls_metal, phases_walls, mirrors_clash, surrounds_target, ambush_tripled, summons_plant, causes_burn, massive_aoe, random_statuses, summons_ghost, potent_poison, causes_bleed, life_drain, adaptive_strain, pounce_strike, time_skip, lightning_strike, dagger_throw, fracture, simmer)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29, $30, $31, $32, $33, $34, $35, $36, $37, $38, $39, $40, $41, $42, $43, $44, $45, $46, $47, $48, $49, $50, $51, $52, $53, $54, $55, $56, $57, $58, $59, $60, $61, $62, $63, $64, $65, $66, $67, $68, $69, $70, $71, $72, $73, $74, $75, $76, $77, $78)
        RETURNING *`,
       [
         Number.isInteger(templateId) ? templateId : null,
@@ -499,6 +510,8 @@ router.post("/", requireDmEdit, async (req, res) => {
         Boolean(timeSkip),
         Boolean(lightningStrike),
         Boolean(daggerThrow),
+        Boolean(fracture),
+        Boolean(simmer),
       ]
     );
 
@@ -591,6 +604,8 @@ router.patch("/:id", requireDmEdit, async (req, res) => {
     timeSkip,
     lightningStrike,
     daggerThrow,
+    fracture,
+    simmer,
   } = req.body || {};
 
   const validation = validateSlugFields({
@@ -655,8 +670,8 @@ router.patch("/:id", requireDmEdit, async (req, res) => {
         mind_scramble = $41, swaps_position = $42, friction_shift = $43, crosswind_zone = $44, skips_reload = $45,
         emotion_surge = $46, uncounterable = $47, damage_tripled = $48, static_mark = $49, tempo_aura = $50, power_surge = $51,
         heal_over_time = $52, grapple = $53,
-        causes_stun = $54, stalls_slugs = $55, amplifies_partner = $56, pulls_metal = $57, phases_walls = $58, mirrors_clash = $59, surrounds_target = $60, ambush_tripled = $61, summons_plant = $62, causes_burn = $63, massive_aoe = $64, random_statuses = $65, summons_ghost = $66, potent_poison = $67, causes_bleed = $68, life_drain = $69, adaptive_strain = $70, pounce_strike = $71, time_skip = $72, lightning_strike = $73, dagger_throw = $74
-       WHERE id = $75
+        causes_stun = $54, stalls_slugs = $55, amplifies_partner = $56, pulls_metal = $57, phases_walls = $58, mirrors_clash = $59, surrounds_target = $60, ambush_tripled = $61, summons_plant = $62, causes_burn = $63, massive_aoe = $64, random_statuses = $65, summons_ghost = $66, potent_poison = $67, causes_bleed = $68, life_drain = $69, adaptive_strain = $70, pounce_strike = $71, time_skip = $72, lightning_strike = $73, dagger_throw = $74, fracture = $75, simmer = $76
+       WHERE id = $77
        RETURNING *`,
       [
         name.trim(),
@@ -733,6 +748,8 @@ router.patch("/:id", requireDmEdit, async (req, res) => {
         Boolean(timeSkip),
         Boolean(lightningStrike),
         Boolean(daggerThrow),
+        Boolean(fracture),
+        Boolean(simmer),
         id,
       ]
     );
@@ -939,6 +956,35 @@ router.patch("/:id/unload", async (req, res) => {
   } catch (err) {
     console.error(err);
     res.status(500).json({ error: "Could not unload slug." });
+  }
+});
+
+// A player names their own slug once it has warmed to Friendly or better. An
+// empty/missing nickname clears it. Only the owner sets it -- it is theirs.
+router.patch("/:id/nickname", async (req, res) => {
+  const id = Number(req.params.id);
+  const raw = req.body?.nickname;
+  if (raw != null && typeof raw !== "string") return res.status(400).json({ error: "A nickname is text." });
+  // Collapse stray whitespace/newlines so a nickname stays one tidy line.
+  const nickname = (raw ?? "").replace(/\s+/g, " ").trim();
+  if (nickname.length > NICKNAME_MAX_LENGTH) {
+    return res.status(400).json({ error: `A nickname can be at most ${NICKNAME_MAX_LENGTH} characters.` });
+  }
+  try {
+    const { rows: found } = await pool.query("SELECT * FROM slugs WHERE id = $1", [id]);
+    const slug = found[0];
+    if (!slug) return res.status(404).json({ error: "Slug not found." });
+    if (slug.user_id !== req.user.sub) return res.status(403).json({ error: "You do not own this slug." });
+    if (nickname && slug.loyalty_tier < NICKNAME_MIN_LOYALTY_TIER) {
+      return res.status(400).json({ error: `${slug.name} doesn't trust you enough yet -- it must be Friendly or better.` });
+    }
+    const { rows } = await pool.query("UPDATE slugs SET nickname = $1 WHERE id = $2 RETURNING *", [nickname || null, id]);
+    const updated = toClientSlug(rows[0]);
+    broadcastAll({ type: "slug-updated", userId: updated.userId, slug: updated });
+    res.json({ slug: updated });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: "Could not save that nickname." });
   }
 });
 

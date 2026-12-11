@@ -984,6 +984,8 @@ export async function initSchema() {
     "time_skip", // Chronix -- visual only: shortly after transforming the bolt vanishes for everyone, then reappears in a burst of light right in front of the target and finishes the flight (pair with Uncounterable)
     "lightning_strike", // Zeus -- visual only: the bolt flies as a jagged, crackling lightning bolt with forks and arcs out on impact
     "dagger_throw", // Bladier -- visual only: when a wall is in its path, the dagger is shown being thrown and slicing a gap through it (pair with Pierces Walls; barred from dual shots)
+    "fracture", // Vitrel -- fired at yourself it adds a Fracture stack (+power for all your slugs, +damage taken); fired at an enemy it spends them all for a much stronger shot
+    "simmer", // Simmer -- builds Heat while chambered, spends it all when fired or countering, boils over if held; its owner handles colder weather
     "random_statuses", // Panaceon -- a hit applies 3 random distinct status effects: harmful ones (burn, fear, jam, blind...) at an enemy, helpful ones (regeneration, invisibility...) at an ally (3) or yourself (2); it attacks instead of healing
   ];
   for (const col of bespokeFlags) {
@@ -1101,6 +1103,12 @@ export async function initSchema() {
   // start and end, and when injured/healed) -- drives counterInjuryChance.
   await pool.query(`
     ALTER TABLE slugs ADD COLUMN IF NOT EXISTS counter_losses INTEGER NOT NULL DEFAULT 0;
+  `);
+  // A player's own name for a slug once it is Friendly or better (see PATCH
+  // /api/slugs/:id/nickname). Shown to its owner and in combat; the species
+  // name above stays what the Slugpedia records.
+  await pool.query(`
+    ALTER TABLE slugs ADD COLUMN IF NOT EXISTS nickname TEXT;
   `);
 
   await pool.query(`
@@ -1674,6 +1682,11 @@ export async function initSchema() {
   await pool.query(`
     ALTER TABLE combatants ADD COLUMN IF NOT EXISTS ref_grunt_template_id INTEGER REFERENCES grunt_templates(id) ON DELETE SET NULL;
   `);
+  // Instead of rolling repeats from its pool, a grunt with this on carries each
+  // pooled slug once and tops the rest of its magazine up with Floppers.
+  await pool.query(`
+    ALTER TABLE grunt_templates ADD COLUMN IF NOT EXISTS fill_with_floppers BOOLEAN NOT NULL DEFAULT false;
+  `);
   // An earlier design redacted an NPC combatant's stats in combat until
   // revealed; that's gone (combat always shows everyone fully) so this
   // per-combatant flag is unused.
@@ -1847,6 +1860,24 @@ export async function initSchema() {
     WHERE e.traits_v2 = false AND e.template_id = t.id AND ${sameAsTemplate};
   `);
   await pool.query(`UPDATE slugpedia_entries SET traits_v2 = true WHERE traits_v2 = false;`);
+
+  // Which entries each user has looked at, for the book's "New" tag. An entry
+  // is new to a user with no row here, or whose row was written while the
+  // entry was still sealed and it has since been caught. When the table is
+  // first created, everything already in the book counts as read.
+  const { rows: viewsTable } = await pool.query(`SELECT to_regclass('slugpedia_views') AS name;`);
+  if (!viewsTable[0].name) {
+    await pool.query(`
+      CREATE TABLE slugpedia_views (
+        user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        entry_id INTEGER NOT NULL REFERENCES slugpedia_entries(id) ON DELETE CASCADE,
+        seen_discovered BOOLEAN NOT NULL,
+        PRIMARY KEY (user_id, entry_id)
+      );
+      INSERT INTO slugpedia_views (user_id, entry_id, seen_discovered)
+        SELECT u.id, e.id, e.discovered FROM users u CROSS JOIN slugpedia_entries e;
+    `);
+  }
 
   // Skill list changes: Religion is gone and Investigation became Splicing.
   // Characters that already hold either are brought across (a Religion pick is

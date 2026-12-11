@@ -178,6 +178,32 @@
   height: 10px;
 }
 
+/* DM only: a link of this player's that isn't direct (useVoiceLinks.js). */
+.voice-row-link {
+  display: flex;
+  align-items: flex-start;
+  gap: 4px;
+  font-size: 10.5px;
+  line-height: 1.35;
+  color: var(--gold-soft);
+}
+
+.voice-row-link svg {
+  flex-shrink: 0;
+  width: 11px;
+  height: 11px;
+  margin-top: 1px;
+}
+
+.voice-row-link--down {
+  color: var(--danger);
+}
+
+.voice-row-link--unknown {
+  color: var(--ink-dim);
+  font-style: italic;
+}
+
 .voice-row-hint {
   font-size: 10.5px;
   color: var(--ink-dim);

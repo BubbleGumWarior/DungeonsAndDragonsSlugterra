@@ -390,6 +390,12 @@
   background: var(--charcoal-600);
   color: #fff;
 }
+.slugpick-bulk-btn[aria-pressed="true"],
+.slugpick-bulk-btn[aria-pressed="true"]:hover {
+  border-color: var(--gold-soft);
+  background: var(--gold-soft);
+  color: var(--charcoal-900, #141414);
+}
 .slugpick-bulk-btn:disabled {
   opacity: 0.4;
   cursor: not-allowed;

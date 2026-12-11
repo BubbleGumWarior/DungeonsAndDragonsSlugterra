@@ -14,6 +14,7 @@ import {
   supportsOutputSelection,
 } from "./voiceAudio.js";
 import { openMic } from "./micPipeline.js";
+import { startVoiceHealthReports } from "./voiceHealth.js";
 import {
   CAMERA_DEVICE_EVENT,
   chooseCameraDevice,
@@ -870,6 +871,24 @@ export default function VoiceChatProvider({ children }) {
     window.addEventListener("pagehide", handlePageHide);
     return () => window.removeEventListener("pagehide", handlePageHide);
   }, [inCall, sendMessage]);
+
+  // Flight recorder for "I can't hear them" reports (voiceHealth.js).
+  useEffect(() => {
+    if (!inCall || !token) return undefined;
+    return startVoiceHealthReports(token, () => ({
+      peers: peersRef.current,
+      samplers: samplersRef.current,
+      playbacks: playbacksRef.current,
+      audioEls: audioElsRef.current,
+      graph: audioGraphRef.current,
+      mic: micRef.current,
+      localStream: localStreamRef.current,
+      volumes: peerVolumesRef.current,
+      outputDeviceId: outputDeviceIdRef.current,
+      selfMuted: selfMutedRef.current,
+      inputMode: voiceInputMode,
+    }));
+  }, [inCall, token, voiceInputMode]);
 
   // ---------------------------------------------------------------- push-to-talk key
   useEffect(() => {

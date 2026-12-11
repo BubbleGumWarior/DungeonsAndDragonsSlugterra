@@ -11,10 +11,14 @@ export const FORTITUDE_RANGE_PER_MOD = 5;
 // wearing (a DM removed their outfit): plain indoor clothes.
 export const BARE_COMFORT = { min: 16, max: 26 };
 
-export function effectiveRange(outfit, fortitudeMod = 0) {
+// Hearth: a Simmer in your collection keeps you warm, so whatever you wear copes
+// with this many degrees more cold. The cold end only; two Simmers don't add up.
+export const HEARTH_COLD_DEGREES = 15;
+
+export function effectiveRange(outfit, fortitudeMod = 0, coldBonus = 0) {
   const base = outfit ? { min: outfit.comfort_min ?? outfit.comfortMin, max: outfit.comfort_max ?? outfit.comfortMax } : BARE_COMFORT;
   const widen = FORTITUDE_RANGE_PER_MOD * Math.max(0, Math.trunc(fortitudeMod) || 0);
-  return { min: base.min - widen, max: base.max + widen };
+  return { min: base.min - widen - coldBonus, max: base.max + widen };
 }
 
 // How many whole degrees `temp` sits outside the range (0 when inside).
@@ -67,8 +71,10 @@ const MIN_MOVE_MULT = 0.1;
 //     already sit in characters.grit_bonus).
 //   outfit: the worn outfit row (or null).
 // Order: outfit's own stats, then the climate tier, then illness.
-export function buildGearSnapshot({ baseMaxAp, baseMaxGrit, outfit, fortitudeMod = 0, temp, ill = false }) {
-  const range = effectiveRange(outfit, fortitudeMod);
+//   hearth: { slug, degrees } when a Simmer is keeping them warm, else null.
+export function buildGearSnapshot({ baseMaxAp, baseMaxGrit, outfit, fortitudeMod = 0, temp, ill = false, hearth = null }) {
+  const range = effectiveRange(outfit, fortitudeMod, hearth?.degrees ?? 0);
+  const outsideWithout = degreesOutside(effectiveRange(outfit, fortitudeMod), temp);
   const outside = degreesOutside(range, temp);
   const tier = climateTier(outside);
 
@@ -101,6 +107,10 @@ export function buildGearSnapshot({ baseMaxAp, baseMaxGrit, outfit, fortitudeMod
       reloadApBonus: tier.reloadAp,
       disadvantage: Boolean(ill),
       ill: Boolean(ill),
+      // `helps`: the warmth actually changed something in this temperature.
+      hearth: hearth
+        ? { slug: hearth.slug, degrees: hearth.degrees, helps: outsideWithout > outside, tierWithout: climateTier(outsideWithout).label }
+        : null,
     },
   };
 }

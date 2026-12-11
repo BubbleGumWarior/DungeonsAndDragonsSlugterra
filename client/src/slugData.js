@@ -39,6 +39,30 @@ export const LOYALTY_TIER_COLORS = {
   4: "#f0c419", // Bonded -- radiant gold
 };
 
+// A slug can be given a nickname once it is Friendly or better. Mirrors
+// NICKNAME_* in server/src/routes/slugs.js (the server is the referee).
+export const NICKNAME_MIN_LOYALTY_TIER = 2;
+export const NICKNAME_MAX_LENGTH = 24;
+
+export function canNickname(slug) {
+  return (slug?.loyaltyTier ?? 0) >= NICKNAME_MIN_LOYALTY_TIER;
+}
+
+// What its owner (and a fight) calls it. The Slugpedia keeps using slug.name.
+export function slugLabel(slug) {
+  return slug?.nickname || slug?.name || "";
+}
+
+// Mirrors FRACTURE_* in server/src/combatRules.js (Vitrel) -- for the badge and the
+// slug panel's preview only; the server applies the real numbers.
+export const FRACTURE_POWER_PER_STACK = 2;
+export const FRACTURE_DAMAGE_PER_STACK = 2;
+export const FRACTURE_UNLOAD_PER_STACK = 4;
+// Mirrors SIMMER_* in server/src/combatRules.js -- for the Heat meter and badge.
+export const SIMMER_MAX_HEAT = 5;
+export const SIMMER_POWER_PER_HEAT = 3;
+export const SIMMER_BLAST_HEAT = 3;
+
 export function loyaltyTierColor(tier) {
   return LOYALTY_TIER_COLORS[tier] ?? LOYALTY_TIER_COLORS[1];
 }
@@ -192,6 +216,8 @@ export const SLUG_TRAITS = [
   { key: "timeSkip", label: "Time Skip", description: "Visual only: shortly after transforming the bolt vanishes for everyone while time stands still, then reappears in a burst of light right in front of the target and finishes the flight. Pair it with Uncounterable." },
   { key: "lightningStrike", label: "Lightning Strike", description: "Visual only: the bolt flies as a jagged, crackling lightning bolt with forks and sparks around a white-hot head, and arcs out of the target on a hit." },
   { key: "daggerThrow", label: "Dagger Throw", description: "Visual only: Bladier flies as its ordinary bolt, but when a wall is in its path it throws a small knife ahead of itself that tumbles in and cuts the wall open before the bolt passes through the gap (with no wall in the way nothing is thrown). Because of the throw it can't be fired in a dual shot." },
+  { key: "fracture", label: "Fracture", description: "Fired at yourself it adds a Fracture stack (up to 3, for the rest of the fight): all your slugs get +2 Clash Power per stack, but you take +2 damage per stack every time you are damaged. It is back after 1 turn. Fired at an enemy it spends every stack for +4 Clash Power each, win or lose, and its bolt grows with what it spent. It can't be fired in a dual shot." },
+  { key: "simmer", label: "Simmer", description: "Gains 1 Heat at the start of each of your turns while chambered and ready (up to 5). Firing it or countering with it spends all the Heat for +3 Clash Power each (its burn doesn\'t grow), and from 3 Heat it bursts like an AOE Blast. Left for a turn at 5 it boils over for 10 damage to you. Hearth: owning one lets you handle weather 15 °C colder. It can\'t be fired in a dual shot." },
 ];
 
 export function defaultSlugFields() {
@@ -270,5 +296,7 @@ export function defaultSlugFields() {
     timeSkip: false,
     lightningStrike: false,
     daggerThrow: false,
+    fracture: false,
+    simmer: false,
   };
 }

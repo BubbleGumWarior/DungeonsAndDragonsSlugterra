@@ -156,8 +156,13 @@ function CounterCard({ offer, onDone, primary = true }) {
               {target ? ` → ${target}` : ""}
             </span>
           </p>
-          {(offer.mega || offer.comboName || (isDual && offer.comboSummary)) && (
+          {(offer.blast || offer.mega || offer.comboName || (isDual && offer.comboSummary)) && (
             <p className="counter-tags">
+              {offer.blast && (
+                <span className="counter-tag" title="You're caught in the area, not aimed at. You can only dive clear, not counter.">
+                  Blast: dodge only
+                </span>
+              )}
               {offer.mega && <span className="counter-tag counter-tag--mega">Mega</span>}
               {(offer.comboName || (isDual && offer.comboSummary)) && (
                 <span className="counter-tag counter-tag--combo" title={offer.comboSummary || undefined}>

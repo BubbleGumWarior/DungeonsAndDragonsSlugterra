@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { UploadSimpleIcon, XIcon, RulerIcon, MagnifyingGlassPlusIcon, MagnifyingGlassMinusIcon, CornersInIcon } from "@phosphor-icons/react";
 import { UNITS_PER_METER, markerScale, niceScaleLength, formatMeters, mapMeters, RANGE_REFERENCES, DEFAULT_SHOWN_REFERENCES } from "./mapScale.js";
-import { typeColor } from "./slugData.js";
+import { typeColor, FRACTURE_POWER_PER_STACK, FRACTURE_DAMAGE_PER_STACK, SIMMER_MAX_HEAT, SIMMER_POWER_PER_HEAT, SIMMER_BLAST_HEAT } from "./slugData.js";
 import { combatantNameColor } from "./combatDisplay.js";
 import { WATER_CELL, makeWaterSet, isBurrowed, combatSide } from "./combatSkills.js";
 import { teamById } from "./combatTeams.js";
@@ -10,6 +10,8 @@ import { volumeToGain } from "./soundVolume.js";
 import { downscaleImageFile } from "./imageDownscale.js";
 import HazardPatch from "./HazardPatch.jsx";
 import PlacementGhost from "./PlacementGhost.jsx";
+import AimPreview from "./AimPreview.jsx";
+import { resolveAim } from "./aimRules.js";
 import { ROTATE_STEP } from "./buildPlacement.js";
 import { diffWalls, WallBreakFx, WallFormFx, BridgePiece, WALL_BREAK_FX_MS, WALL_FORM_FX_MS } from "./TerrainFx.jsx";
 import "./CombatMap.css";
@@ -620,6 +622,458 @@ function zapArcs(vs, sinceMs) {
     });
     return <path key={k} className="shot-fx-zap-core" d={zapPath(pts)} pathLength={1} strokeWidth={2.4 * vs} style={{ strokeDasharray: 1, strokeDashoffset: 1 - p }} />;
   });
+}
+
+// Vitrel's fracture shot. `fx.fracture` is how many stacks the shot spent (0-3). The bolt
+// leaves the blaster as one clear glass shard with one splinter per spent stack circling it;
+// the splinters slam in one at a time (GLASS_FUSE_AT, as fractions of the flight after the
+// transform) and each one adds its own look for the rest of the trip:
+//   1 (cyan)   -- the shard grows, cracks across and drags a trail
+//   2 (violet) -- bigger again, two flanking fins and a second, refracted trail
+//   3 (gold)   -- a long lance inside a spinning ring of blades, with a third trail
+// The impact grows with the same number (see glassBurst). Purely visual. Everything is driven
+// by distance travelled, so it looks the same at any speed. Lengths are map units, scaled by
+// `vs` like every other bolt dimension.
+const GLASS_FUSE_AT = [0.2, 0.42, 0.64];
+const GLASS_SLAM = 0.12; // flight fraction a splinter takes to dive in before it fuses
+const GLASS_FLASH = 0.1; // flight fraction the fuse ring lasts
+const GLASS_ORBIT = 30;
+const GLASS_COLORS = ["#dff6ff", "#6fe6ff", "#e08bff", "#ffd96b"]; // unfractured, then one per stack
+const GLASS_SIZE = [1, 1.3, 1.65, 2.15];
+const GLASS_TRAIL = [26, 60, 90, 130];
+// A pointed sliver at (x, y), `len` long and `wide` across, aimed along angle `a` (radians).
+const sliver = (x, y, a, len, wide) => {
+  const ux = Math.cos(a);
+  const uy = Math.sin(a);
+  return `${x + ux * len * 0.6},${y + uy * len * 0.6} ${x - uy * wide},${y + ux * wide} ${x - ux * len * 0.4},${y - uy * len * 0.4} ${x + uy * wide},${y - ux * wide}`;
+};
+function glassShapes(b, vs, key) {
+  const rad = (b.angle * Math.PI) / 180;
+  const ux = Math.cos(rad);
+  const uy = Math.sin(rad);
+  const nx = -uy;
+  const ny = ux;
+  const total = Math.hypot(b.glassTo.x - b.glassFrom.x, b.glassTo.y - b.glassFrom.y);
+  const travelled = Math.hypot(b.pos.x - b.glassFrom.x, b.pos.y - b.glassFrom.y);
+  const t = total < 1 ? 1 : Math.min(1, travelled / total);
+  const stacks = b.glassStacks;
+  const fused = GLASS_FUSE_AT.slice(0, stacks).filter((at) => t >= at).length;
+  const color = GLASS_COLORS[fused];
+  const size = GLASS_SIZE[fused] * vs;
+  const out = [];
+
+  // Trails: the first crack's, then a refracted one either side as more fuse.
+  const reach = Math.min(travelled, GLASS_TRAIL[fused] * vs);
+  const trails = [{ off: 0, color: GLASS_COLORS[Math.min(1, fused)], w: 3 }];
+  if (fused >= 2) trails.push({ off: 7, color: GLASS_COLORS[2], w: 2.2 });
+  if (fused >= 3) trails.push({ off: -7, color: GLASS_COLORS[3], w: 2.2 });
+  if (reach > 1) {
+    trails.forEach((tr, i) => {
+      out.push(
+        <line
+          key={`${key}-trail${i}`}
+          className="shot-fx-glass-line"
+          x1={b.pos.x - ux * reach + nx * tr.off * vs * 1.8}
+          y1={b.pos.y - uy * reach + ny * tr.off * vs * 1.8}
+          x2={b.pos.x + nx * tr.off * vs * 0.4}
+          y2={b.pos.y + ny * tr.off * vs * 0.4}
+          strokeWidth={tr.w * vs}
+          style={{ "--fx-color": tr.color, opacity: 0.6 }}
+        />
+      );
+    });
+  }
+
+  // The third fracture's ring of blades, spinning around the lance.
+  if (fused >= 3) {
+    const spin = travelled / (30 * vs);
+    for (let k = 0; k < 6; k++) {
+      const a = spin + (k * Math.PI) / 3;
+      out.push(
+        <polygon
+          key={`${key}-blade${k}`}
+          className="shot-fx-glass-shard"
+          points={sliver(b.pos.x + Math.cos(a) * 25 * vs, b.pos.y + Math.sin(a) * 25 * vs, a + Math.PI / 2, 15 * vs, 3 * vs)}
+          style={{ "--fx-color": GLASS_COLORS[1 + (k % 3)] }}
+        />
+      );
+    }
+  }
+  // The second's flanking fins.
+  if (fused >= 2) {
+    for (const side of [1, -1]) {
+      out.push(
+        <polygon
+          key={`${key}-fin${side}`}
+          className="shot-fx-glass-shard"
+          points={sliver(b.pos.x - ux * 6 * size + nx * side * 7 * size, b.pos.y - uy * 6 * size + ny * side * 7 * size, rad, 14 * size, 2.6 * size)}
+          style={{ "--fx-color": GLASS_COLORS[2] }}
+        />
+      );
+    }
+  }
+
+  // The shard itself, with a glint along one face.
+  out.push(
+    <polygon key={`${key}-body`} className="shot-fx-glass-shard" points={sliver(b.pos.x, b.pos.y, rad, 24 * size, 6.5 * size)} style={{ "--fx-color": color }} />,
+    <line
+      key={`${key}-glint`}
+      className="shot-fx-glass-line"
+      x1={b.pos.x - ux * 6 * size + nx * 2 * size}
+      y1={b.pos.y - uy * 6 * size + ny * 2 * size}
+      x2={b.pos.x + ux * 9 * size}
+      y2={b.pos.y + uy * 9 * size}
+      strokeWidth={1.4 * vs}
+      style={{ "--fx-color": "#ffffff" }}
+    />
+  );
+  // A crack across it for every fracture that has gone in.
+  for (let c = 0; c < fused; c++) {
+    const along = (c - 1) * 5.5 * size;
+    const cx = b.pos.x + ux * along;
+    const cy = b.pos.y + uy * along;
+    const w = 5 * size * (1 - Math.abs(c - 1) * 0.25);
+    out.push(
+      <path
+        key={`${key}-crack${c}`}
+        className="shot-fx-glass-crack"
+        d={`M ${cx + nx * w} ${cy + ny * w} L ${cx + ux * 2.5 * size + nx * w * 0.2} ${cy + uy * 2.5 * size + ny * w * 0.2} L ${cx - ux * 2 * size - nx * w * 0.3} ${cy - uy * 2 * size - ny * w * 0.3} L ${cx - nx * w} ${cy - ny * w}`}
+        strokeWidth={1.5 * vs}
+      />
+    );
+  }
+
+  // Splinters still outside circle the shard, then dive in; each fuse rings out in its colour.
+  for (let k = 0; k < stacks; k++) {
+    const at = GLASS_FUSE_AT[k];
+    const splinterColor = GLASS_COLORS[k + 1];
+    if (t < at) {
+      const dive = Math.max(0, (t - (at - GLASS_SLAM)) / GLASS_SLAM);
+      const a = travelled / (38 * vs) + (k * 2 * Math.PI) / stacks;
+      const r = GLASS_ORBIT * vs * (1 - dive * dive);
+      const x = b.pos.x + Math.cos(a) * r;
+      const y = b.pos.y + Math.sin(a) * r;
+      out.push(
+        <polygon
+          key={`${key}-splinter${k}`}
+          className="shot-fx-glass-shard"
+          points={sliver(x, y, dive > 0 ? a + Math.PI : a + Math.PI / 2, 15 * vs, 4 * vs)}
+          style={{ "--fx-color": splinterColor }}
+        />
+      );
+    } else if (t < at + GLASS_FLASH) {
+      const p = (t - at) / GLASS_FLASH;
+      out.push(
+        <circle
+          key={`${key}-fuse${k}`}
+          className="shot-fx-glass-line"
+          cx={b.pos.x}
+          cy={b.pos.y}
+          r={(10 + (24 + 10 * k) * p) * vs}
+          strokeWidth={(4 - 2 * p) * vs}
+          style={{ "--fx-color": splinterColor, opacity: 1 - p }}
+        />
+      );
+    }
+  }
+  return out;
+}
+
+// What the fracture shot does on landing, drawn around the origin (the caller translates a <g>
+// there). `stacks` is what it spent: more shards flying further at every step, one shock ring
+// per stack, cracks across the ground from two, and from three a white flash and a crack web.
+const GLASS_BURST_MS = 280;
+const GLASS_SHARDS = [6, 10, 15, 24];
+const GLASS_REACH = [30, 48, 70, 105];
+function glassBurst(stacks, sinceMs, vs, key) {
+  const p = Math.min(1, Math.max(0, sinceMs / GLASS_BURST_MS));
+  const ease = 1 - Math.pow(1 - p, 3);
+  const reach = GLASS_REACH[stacks] * vs;
+  const out = [];
+  if (stacks >= 3 && p < 0.6) {
+    out.push(<circle key={`${key}-flash`} className="shot-fx-skip-flash" r={(26 + 30 * ease) * vs} style={{ opacity: 0.85 * (1 - p / 0.6) }} />);
+  }
+  for (let k = 0; k < stacks; k++) {
+    const q = Math.min(1, Math.max(0, (p - k * 0.14) / (1 - k * 0.14)));
+    out.push(
+      <circle
+        key={`${key}-ring${k}`}
+        className="shot-fx-glass-line"
+        r={Math.max(0.1, reach * (0.55 + 0.3 * k) * (1 - Math.pow(1 - q, 2)))}
+        strokeWidth={(4 - 2.5 * q) * vs}
+        style={{ "--fx-color": GLASS_COLORS[k + 1], opacity: 1 - q * 0.7 }}
+      />
+    );
+  }
+  if (stacks >= 2) {
+    const spokes = stacks >= 3 ? 11 : 7;
+    const length = reach * (stacks >= 3 ? 1.15 : 0.95);
+    // Each crack is a jagged ray; `point` gives its kinks, which the web below ties together.
+    const point = (k, s) => {
+      const a = (k * 2 * Math.PI) / spokes + zapNoise(k, 11) * 0.18 + (s ? zapNoise(k * 5 + s, 13) * 0.14 : 0);
+      const r = (length * s) / 3;
+      return { x: Math.cos(a) * r, y: Math.sin(a) * r };
+    };
+    const drawn = Math.min(1, p * 1.6);
+    for (let k = 0; k < spokes; k++) {
+      out.push(
+        <path
+          key={`${key}-ray${k}`}
+          className="shot-fx-glass-crack"
+          d={zapPath([0, 1, 2, 3].map((s) => point(k, s)))}
+          pathLength={1}
+          strokeWidth={2 * vs}
+          style={{ strokeDasharray: 1, strokeDashoffset: 1 - drawn }}
+        />
+      );
+    }
+    if (stacks >= 3 && p > 0.3) {
+      for (const s of [1, 2]) {
+        out.push(
+          <path
+            key={`${key}-web${s}`}
+            className="shot-fx-glass-crack"
+            d={`${zapPath(Array.from({ length: spokes }, (_, k) => point(k, s)))} Z`}
+            strokeWidth={1.3 * vs}
+            style={{ opacity: Math.min(1, (p - 0.3) * 3) }}
+          />
+        );
+      }
+    }
+  }
+  const count = GLASS_SHARDS[stacks];
+  for (let k = 0; k < count; k++) {
+    const a = (k * 2 * Math.PI) / count + zapNoise(k, 17) * 0.3;
+    const r = reach * (0.55 + 0.6 * Math.abs(zapNoise(k + 40, 19))) * ease + 6 * vs;
+    const len = (8 + 3 * stacks + 7 * Math.abs(zapNoise(k + 60, 23))) * vs;
+    out.push(
+      <polygon
+        key={`${key}-shard${k}`}
+        className="shot-fx-glass-shard"
+        points={sliver(Math.cos(a) * r, Math.sin(a) * r, a + zapNoise(k + 80, 29) * 2.2 * ease, len, len * 0.24)}
+        style={{ "--fx-color": GLASS_COLORS[stacks ? 1 + (k % stacks) : 0] }}
+      />
+    );
+  }
+  return out;
+}
+
+// Simmer's Heat shot. `fx.simmer` is how much Heat it let out (0-5). The bolt leaves as a cold
+// ember and boils up one level at a time as it flies (SIMMER_STEP_AT), with a puff of steam at
+// every step, so each Heat has its own look:
+//   0 -- a dull coal trailing smoke
+//   1 -- the coal catches: a short flame and one circling spark
+//   2 -- a fireball with two licking tails
+//   3 -- a rolling boil: bubbles bursting off it inside a pulsing ring (it will burst)
+//   4 -- molten rock: bright cracks, circling magma and a third tail
+//   5 -- white heat: a spinning corona, twin rings and shockwaves left in its wake
+// The impact grows with the same number (see simmerBurst). Purely visual, and driven by distance
+// travelled, so it looks the same at any speed.
+const SIMMER_STEP_AT = [0.1, 0.24, 0.38, 0.52, 0.66]; // flight fraction each Heat level is reached
+const SIMMER_PUFF = 0.1; // flight fraction a step's steam ring lasts
+const SIMMER_CORE = ["#7a3a2a", "#e0561f", "#ff8a1f", "#ffae2b", "#ff6a1a", "#fff4d6"];
+const SIMMER_GLOW = ["#8a4a3a", "#ff7a2f", "#ffb12f", "#ffd45c", "#ffb12f", "#ffe9a8"];
+const SIMMER_RADIUS = [6, 7.5, 9.5, 11.5, 13.5, 15];
+const SIMMER_TAIL = [0, 26, 46, 64, 84, 118];
+// A teardrop of flame from (x, y), streaming back along angle `a` (radians).
+const flameTongue = (x, y, a, len, wide, sway) => {
+  const ux = -Math.cos(a);
+  const uy = -Math.sin(a);
+  const nx = -uy;
+  const ny = ux;
+  const tipX = x + ux * len + nx * sway;
+  const tipY = y + uy * len + ny * sway;
+  return `M ${x + nx * wide} ${y + ny * wide} Q ${x + ux * len * 0.45 + nx * wide} ${y + uy * len * 0.45 + ny * wide} ${tipX} ${tipY} Q ${x + ux * len * 0.45 - nx * wide} ${y + uy * len * 0.45 - ny * wide} ${x - nx * wide} ${y - ny * wide} Z`;
+};
+function simmerShapes(b, vs, key) {
+  const rad = (b.angle * Math.PI) / 180;
+  const ux = Math.cos(rad);
+  const uy = Math.sin(rad);
+  const nx = -uy;
+  const ny = ux;
+  const total = Math.hypot(b.simmerTo.x - b.simmerFrom.x, b.simmerTo.y - b.simmerFrom.y);
+  const travelled = Math.hypot(b.pos.x - b.simmerFrom.x, b.pos.y - b.simmerFrom.y);
+  const t = total < 1 ? 1 : Math.min(1, travelled / total);
+  const level = SIMMER_STEP_AT.slice(0, b.heat).filter((at) => t >= at).length;
+  const r = SIMMER_RADIUS[level] * vs;
+  const phase = travelled / (14 * vs);
+  const out = [];
+  const shape = (k, d, color, opacity = 1) => <path key={`${key}-${k}`} className="shot-fx-heat-shape" d={d} style={{ "--fx-color": color, opacity }} />;
+  const dot = (k, x, y, size, color, opacity = 1) => (
+    <circle key={`${key}-${k}`} className="shot-fx-heat-shape" cx={x} cy={y} r={Math.max(0.1, size)} style={{ "--fx-color": color, opacity }} />
+  );
+  const ring = (k, x, y, size, color, width, opacity = 1, dash) => (
+    <circle key={`${key}-${k}`} className="shot-fx-heat-line" cx={x} cy={y} r={Math.max(0.1, size)} strokeWidth={width} strokeDasharray={dash} style={{ "--fx-color": color, opacity }} />
+  );
+
+  // A cold coal only smokes.
+  if (level === 0) {
+    for (let k = 1; k <= 3; k++) {
+      const back = Math.min(travelled, k * 14 * vs);
+      out.push(dot(`smoke${k}`, b.pos.x - ux * back + nx * Math.sin(phase + k * 2) * 4 * vs, b.pos.y - uy * back + ny * Math.sin(phase + k * 2) * 4 * vs, (3 + k * 1.4) * vs, "#8d929b", 0.45 - k * 0.1));
+    }
+  }
+  // White heat leaves shockwaves behind it.
+  if (level >= 5) {
+    for (let k = 1; k <= 3; k++) {
+      const back = Math.min(travelled, k * 34 * vs);
+      out.push(ring(`wake${k}`, b.pos.x - ux * back, b.pos.y - uy * back, (10 + k * 7) * vs, "#ffb12f", (3.4 - k) * vs, 0.7 - k * 0.18));
+    }
+  }
+  // Flame tails: one from the first Heat, two from the second, three from the fourth.
+  if (level >= 1) {
+    const len = Math.min(travelled + r, SIMMER_TAIL[level] * vs);
+    const tails = level >= 4 ? [0, 1, -1] : level >= 2 ? [0.7, -0.7] : [0];
+    tails.forEach((side, i) => {
+      const sway = Math.sin(phase * 1.3 + i * 2.4) * (5 + level) * vs;
+      const long = side === 0 ? len : len * 0.72;
+      out.push(shape(`tail${i}`, flameTongue(b.pos.x + nx * side * r * 0.6, b.pos.y + ny * side * r * 0.6, rad, long, r * 0.8, sway), SIMMER_GLOW[level], 0.75));
+      out.push(shape(`tailcore${i}`, flameTongue(b.pos.x + nx * side * r * 0.5, b.pos.y + ny * side * r * 0.5, rad, long * 0.55, r * 0.45, sway * 0.6), level >= 5 ? "#ffffff" : "#ffe27a", 0.9));
+    });
+    // Embers shed behind, more with every level.
+    for (let k = 0; k < level * 2; k++) {
+      const back = Math.min(travelled, ((k * 19 + travelled / (3 * vs)) % (SIMMER_TAIL[level] + 20)) * vs);
+      const off = zapNoise(k, 31) * (10 + level * 3) * vs;
+      out.push(dot(`ember${k}`, b.pos.x - ux * back + nx * off, b.pos.y - uy * back + ny * off, (1.4 + (k % 3) * 0.5) * vs, "#ffd45c", 0.85));
+    }
+  }
+  // The fifth's corona of spikes, and two rings turning against each other.
+  if (level >= 5) {
+    for (let k = 0; k < 10; k++) {
+      const a = phase * 0.35 + (k * Math.PI) / 5;
+      const spike = r * (1.9 + 0.45 * Math.abs(Math.sin(phase + k * 1.7)));
+      out.push(shape(`corona${k}`, flameTongue(b.pos.x + Math.cos(a) * r * 0.8, b.pos.y + Math.sin(a) * r * 0.8, a + Math.PI, spike - r * 0.8, r * 0.26, 0), k % 2 ? "#ffd45c" : "#ff8a1f", 0.95));
+    }
+    out.push(ring("ringa", b.pos.x, b.pos.y, r * 2.5, "#fff4d6", 1.8 * vs, 0.9, `${9 * vs} ${7 * vs}`));
+    out.push(ring("ringb", b.pos.x, b.pos.y, r * 2.95, "#ff7a2f", 1.6 * vs, 0.8, `${4 * vs} ${9 * vs}`));
+  }
+  // From the third the blast is armed: a ring that pulses around the bolt.
+  if (level >= 3 && level < 5) {
+    out.push(ring("armed", b.pos.x, b.pos.y, r * (1.8 + 0.2 * Math.sin(phase * 1.5)), "#ffd45c", 2 * vs, 0.8, `${7 * vs} ${6 * vs}`));
+  }
+  // The body.
+  out.push(dot("body", b.pos.x, b.pos.y, r, SIMMER_CORE[level]));
+  if (level === 0) out.push(dot("coal", b.pos.x + ux * 1.5 * vs, b.pos.y + uy * 1.5 * vs, 2.2 * vs, "#d0602c", 0.9));
+  else out.push(dot("heart", b.pos.x + ux * r * 0.25, b.pos.y + uy * r * 0.25, r * (level >= 5 ? 0.6 : 0.5), level >= 5 ? "#ffffff" : "#ffe27a", 0.95));
+  // One spark circling at the first Heat.
+  if (level === 1) out.push(dot("spark", b.pos.x + Math.cos(phase * 0.7) * r * 2, b.pos.y + Math.sin(phase * 0.7) * r * 2, 2.4 * vs, "#ffe27a"));
+  // A rolling boil: bubbles swelling and popping on the surface.
+  if (level === 3) {
+    for (let k = 0; k < 6; k++) {
+      const grow = (phase * 0.25 + k / 6) % 1;
+      const a = (k * Math.PI) / 3 + Math.floor(phase * 0.25 + k / 6) * 1.9;
+      out.push(dot(`bubble${k}`, b.pos.x + Math.cos(a) * r * (0.9 + grow * 0.5), b.pos.y + Math.sin(a) * r * (0.9 + grow * 0.5), r * 0.42 * Math.sin(grow * Math.PI), "#ffd45c", 0.9));
+    }
+  }
+  // Molten rock: cracks of light across a dark crust, and magma circling it.
+  if (level === 4) {
+    out.push(dot("crust", b.pos.x, b.pos.y, r * 0.82, "#5a1c10", 0.75));
+    for (let k = 0; k < 5; k++) {
+      const a = phase * 0.12 + (k * 2 * Math.PI) / 5;
+      out.push(
+        <path
+          key={`${key}-fissure${k}`}
+          className="shot-fx-heat-line"
+          d={`M ${b.pos.x} ${b.pos.y} L ${b.pos.x + Math.cos(a + 0.35) * r * 0.55} ${b.pos.y + Math.sin(a + 0.35) * r * 0.55} L ${b.pos.x + Math.cos(a) * r} ${b.pos.y + Math.sin(a) * r}`}
+          strokeWidth={1.8 * vs}
+          style={{ "--fx-color": "#ffe27a" }}
+        />
+      );
+    }
+    for (let k = 0; k < 2; k++) {
+      const a = phase * 0.5 + k * Math.PI;
+      out.push(dot(`glob${k}`, b.pos.x + Math.cos(a) * r * 2.2, b.pos.y + Math.sin(a) * r * 2.2, 4 * vs, "#ff8a1f"));
+    }
+  }
+  // A puff of steam each time it climbs a level.
+  for (let k = 0; k < b.heat; k++) {
+    const at = SIMMER_STEP_AT[k];
+    if (t >= at && t < at + SIMMER_PUFF) {
+      const p = (t - at) / SIMMER_PUFF;
+      out.push(ring(`step${k}`, b.pos.x, b.pos.y, (SIMMER_RADIUS[k + 1] + (18 + 5 * k) * p) * vs, "#fff1dc", (5 - 3 * p) * vs, 1 - p));
+    }
+  }
+  return out;
+}
+
+// What the Heat shot does on landing, drawn around the origin (the caller translates a <g> there):
+// 0 a puff of smoke, 1 a flame pop, 2 a ring of fire tongues, 3 a shock ring and boiling steam,
+// 4 cracked ground and flying magma, 5 a white flash and a full eruption.
+const SIMMER_BURST_MS = 320;
+// The biggest ring stops at AOE_BURST_RADIUS (120), so the eruption never overstates the blast.
+const SIMMER_REACH = [22, 32, 48, 66, 84, 100];
+function simmerBurst(heat, sinceMs, vs, key) {
+  const p = Math.min(1, Math.max(0, sinceMs / SIMMER_BURST_MS));
+  const ease = 1 - Math.pow(1 - p, 3);
+  const reach = SIMMER_REACH[heat] * vs;
+  const out = [];
+  const dot = (k, x, y, size, color, opacity = 1) => (
+    <circle key={`${key}-${k}`} className="shot-fx-heat-shape" cx={x} cy={y} r={Math.max(0.1, size)} style={{ "--fx-color": color, opacity }} />
+  );
+  const ring = (k, size, color, width, opacity = 1) => (
+    <circle key={`${key}-${k}`} className="shot-fx-heat-line" r={Math.max(0.1, size)} strokeWidth={width} style={{ "--fx-color": color, opacity }} />
+  );
+  const around = (count, k, jitter = 0.2) => (k * 2 * Math.PI) / count + zapNoise(k, 37) * jitter;
+
+  // Smoke under everything: all there is for a cold ember, and the aftermath of a big one.
+  if (heat === 0 || heat >= 5) {
+    const puffs = heat === 0 ? 5 : 9;
+    for (let k = 0; k < puffs; k++) {
+      const a = around(puffs, k, 0.5);
+      out.push(dot(`smoke${k}`, Math.cos(a) * reach * 0.7 * ease, Math.sin(a) * reach * 0.7 * ease - 8 * vs * ease, (5 + (heat ? 9 : 3) * ease) * vs, "#8d929b", 0.4 * (1 - p * 0.5)));
+    }
+  }
+  if (heat >= 5 && p < 0.6) out.push(<circle key={`${key}-flash`} className="shot-fx-skip-flash" r={(30 + 36 * ease) * vs} style={{ opacity: 0.9 * (1 - p / 0.6) }} />);
+  if (heat >= 4) {
+    for (let k = 0; k < 8; k++) {
+      const a = around(8, k);
+      const mid = reach * 0.55;
+      const end = reach * (heat >= 5 ? 1.15 : 0.95);
+      out.push(
+        <path
+          key={`${key}-crack${k}`}
+          className="shot-fx-heat-line"
+          d={`M 0 0 L ${Math.cos(a + zapNoise(k, 41) * 0.35) * mid} ${Math.sin(a + zapNoise(k, 41) * 0.35) * mid} L ${Math.cos(a) * end} ${Math.sin(a) * end}`}
+          pathLength={1}
+          strokeWidth={3 * vs}
+          style={{ "--fx-color": "#ff8a1f", strokeDasharray: 1, strokeDashoffset: 1 - Math.min(1, p * 1.5) }}
+        />
+      );
+    }
+  }
+  if (heat >= 1) {
+    const count = [0, 5, 8, 10, 12, 16][heat];
+    const size = [0, 16, 24, 30, 38, 54][heat] * vs;
+    for (let k = 0; k < count; k++) {
+      const a = around(count, k);
+      const x = Math.cos(a) * reach * 0.62 * ease;
+      const y = Math.sin(a) * reach * 0.62 * ease;
+      const long = size * (0.7 + 0.5 * Math.abs(zapNoise(k + 20, 43)));
+      out.push(
+        <path key={`${key}-tongue${k}`} className="shot-fx-heat-shape" d={flameTongue(x, y, a + Math.PI, long, size * 0.22, zapNoise(k, 47) * size * 0.3)} style={{ "--fx-color": k % 2 ? "#ffd45c" : "#ff7a2f", opacity: 1 - p * 0.35 }} />
+      );
+    }
+    out.push(dot("core", 0, 0, (6 + heat * 3.2) * vs * (0.4 + ease * 0.6), heat >= 5 ? "#fff4d6" : "#ffae2b", 1 - p * 0.55));
+  }
+  if (heat >= 2) out.push(ring("ring", reach * 0.85 * ease, "#ffb12f", (5 - 3 * p) * vs, 1 - p * 0.6));
+  if (heat >= 3) {
+    out.push(ring("shock", reach * 1.15 * ease, "#fff1dc", (3.5 - 2 * p) * vs, 1 - p * 0.7));
+    for (let k = 0; k < 7; k++) {
+      const a = around(7, k, 0.6);
+      const pop = Math.min(1, Math.max(0, p * 1.5 - k * 0.07));
+      out.push(dot(`steam${k}`, Math.cos(a) * reach * 0.75, Math.sin(a) * reach * 0.75, (3 + 7 * pop) * vs, "#fff1dc", pop > 0 ? 0.75 * (1 - pop * 0.7) : 0));
+    }
+  }
+  if (heat >= 5) out.push(ring("shock2", reach * 1.2 * ease, "#ff7a2f", 3 * vs, 1 - p * 0.8));
+  // Embers (a few even from a cold coal), and from 4 whole globs of magma thrown out.
+  const embers = [4, 7, 10, 14, 18, 26][heat];
+  for (let k = 0; k < embers; k++) {
+    const a = around(embers, k, 0.7);
+    const far = reach * (0.55 + 0.7 * Math.abs(zapNoise(k + 50, 53))) * ease;
+    const big = heat >= 4 && k % 4 === 0;
+    out.push(dot(`ember${k}`, Math.cos(a) * far, Math.sin(a) * far, (big ? 5 : 2.2) * vs * (1 - p * 0.35), big ? "#ff6a1a" : "#ffd45c"));
+  }
+  return out;
 }
 
 // Standard bolts: every slug that has no animation of its own flies with a small, deliberately
@@ -1589,7 +2043,7 @@ export function ShotEffect({ fx, vs = 1, onDone }) {
   // "None" -- a Mega Morph counts, drawn the same but bigger. It gets a small effect for its element in flight (elementShapes) and
   // explodes in its element's own way on impact (elementBurst).
   const standardElement =
-    fx.slugType && fx.slugType !== "None" && !fx.secondaryType && !fx.helix && !fx.pounce && !fx.timeSkip && !fx.lightning && !fx.ricochet
+    fx.slugType && fx.slugType !== "None" && !fx.secondaryType && !fx.helix && !fx.pounce && !fx.timeSkip && !fx.lightning && !fx.ricochet && fx.fracture == null && fx.simmer == null
       ? fx.slugType
       : null;
   // A Mega Morph keeps its slug's animation -- custom or element, in flight and on impact -- just
@@ -1598,6 +2052,10 @@ export function ShotEffect({ fx, vs = 1, onDone }) {
   const mvs = vs * (fx.mega ? MEGA_ANIM_SCALE : 1);
   const boltShapeOf = (to) => {
     if (inWindup) return {};
+    // Measured against the shot's real destination, so a countered leg doesn't restart the fusing.
+    if (fx.fracture != null) return { glassFrom: transformPoint, glassTo: fx.impactPoint, glassStacks: fx.fracture };
+    // Also measured against the real destination, so a countered leg doesn't start boiling over again.
+    if (fx.simmer != null) return { simmerFrom: transformPoint, simmerTo: fx.impactPoint, heat: fx.simmer };
     if (fx.helix) return { helixFrom: transformPoint, helixTo: to };
     if (fx.pounce) return { pounceFrom: transformPoint, pounceTo: to };
     if (fx.timeSkip) return { skipFrom: fx.attackerPos, skipTo: to, skipWindup: fx.windupFraction ?? SLOW_PHASE_DISTANCE_FRACTION };
@@ -1623,7 +2081,7 @@ export function ShotEffect({ fx, vs = 1, onDone }) {
       if (elapsed < totalMs) {
         boltPos = lerp(fx.attackerPos, fx.impactPoint, shotFraction(elapsed, totalMs));
       } else {
-        bursts.push({ pos: fx.impactPoint, color, kind: "hit", opacity: fadeAfter(totalMs), aoe: fx.aoe, aoeScale: fx.aoeScale ?? 1, growAt: totalMs, style: false, element: standardElement, elScale: 1 });
+        bursts.push({ pos: fx.impactPoint, color, kind: "hit", opacity: fadeAfter(totalMs), aoe: fx.aoe, aoeScale: fx.aoeScale ?? 1, growAt: totalMs, style: false, element: standardElement, elScale: 1, glass: fx.fracture, glassScale: 1, heat: fx.simmer, heatScale: 1 });
       }
     } else if (!fx.outcome) {
       // The resolve update hasn't landed yet -- ride the phased curve toward
@@ -1662,7 +2120,7 @@ export function ShotEffect({ fx, vs = 1, onDone }) {
     } else if (elapsed < burstAt) {
       boltPos = lerp(fx.attackerPos, fx.impactPoint, shotFraction(elapsed, totalMs));
     } else {
-      bursts.push({ pos: fx.impactPoint, color, kind: fx.outcome, opacity: fadeAfter(burstAt), aoe: fx.aoe && fx.outcome !== "out-of-range", aoeScale: fx.aoeScale ?? 1, growAt: burstAt, style: fx.style && fx.outcome === "hit", claws: Boolean(fx.pounce) && fx.outcome === "hit", arcs: Boolean(fx.lightning) && fx.outcome === "hit", shards: Boolean(fx.ricochet) && fx.outcome === "hit", element: fx.outcome === "hit" || fx.outcome === "miss" ? standardElement : null, elScale: fx.outcome === "hit" ? 1 : 0.5 });
+      bursts.push({ pos: fx.impactPoint, color, kind: fx.outcome, opacity: fadeAfter(burstAt), aoe: fx.aoe && fx.outcome !== "out-of-range", aoeScale: fx.aoeScale ?? 1, growAt: burstAt, style: fx.style && fx.outcome === "hit", claws: Boolean(fx.pounce) && fx.outcome === "hit", arcs: Boolean(fx.lightning) && fx.outcome === "hit", shards: Boolean(fx.ricochet) && fx.outcome === "hit", element: fx.outcome === "hit" || fx.outcome === "miss" ? standardElement : null, elScale: fx.outcome === "hit" ? 1 : 0.5, glass: fx.outcome === "hit" || fx.outcome === "miss" ? fx.fracture : null, glassScale: fx.outcome === "hit" ? 1 : 0.5, heat: fx.outcome === "hit" || fx.outcome === "miss" ? fx.simmer : null, heatScale: fx.outcome === "hit" ? 1 : 0.5 });
     }
     if (boltPos) {
       lastBoltPosRef.current = boltPos;
@@ -1704,6 +2162,12 @@ export function ShotEffect({ fx, vs = 1, onDone }) {
     const counterAtMs = Math.max(0, Math.min(clashAt, fx.counterAtMs ?? clashAt / 2));
     const mid = fx.clashPoint ?? lerp(fx.attackerPos, fx.impactPoint, 0.5);
     const shotPosAtCounter = lerp(fx.attackerPos, fx.impactPoint, shotFraction(counterAtMs, totalMs));
+    // A Simmer fired as the counter boils up on its own way to the clash, and stays boiled after it.
+    const counterBolt = (pos, from, to) => ({
+      pos,
+      color: counterColor,
+      ...(fx.counterSimmer != null ? { angle: headingDeg(from, to), simmerFrom: fx.targetPos, simmerTo: mid, heat: fx.counterSimmer } : null),
+    });
     if (elapsed < clashAt) {
       if (elapsed < counterAtMs) {
         bolts.push({
@@ -1719,7 +2183,7 @@ export function ShotEffect({ fx, vs = 1, onDone }) {
         // up to speed by now, no slow launch-out to reproduce.
         const t = (elapsed - counterAtMs) / Math.max(1, clashAt - counterAtMs);
         bolts.push({ pos: lerp(shotPosAtCounter, mid, t), color: boltColor, color2: boltColor2, mega: fx.mega, angle: headingDeg(shotPosAtCounter, mid), ...boltShapeOf(mid) });
-        bolts.push({ pos: lerp(fx.targetPos, mid, t), color: counterColor });
+        bolts.push(counterBolt(lerp(fx.targetPos, mid, t), fx.targetPos, mid));
       }
     } else {
       bursts.push({ pos: mid, kind: "clash", opacity: fadeAfter(clashAt), color, mixColor: counterColor });
@@ -1747,19 +2211,26 @@ export function ShotEffect({ fx, vs = 1, onDone }) {
             growAt: clashAt + aftermathMs,
             element: standardElement,
             elScale: 1,
+            glass: fx.fracture,
+            glassScale: 1,
+            heat: fx.simmer,
+            heatScale: 1,
           });
         }
       } else if (fx.outcome === "defender-wins") {
         const aftermathElapsed = elapsed - clashAt;
         if (aftermathElapsed < aftermathMs) {
-          bolts.push({ pos: lerp(mid, fx.attackerPos, aftermathElapsed / aftermathMs), color: counterColor });
+          bolts.push(counterBolt(lerp(mid, fx.attackerPos, aftermathElapsed / aftermathMs), mid, fx.attackerPos));
         } else {
           bursts.push({
             pos: fx.attackerPos,
             color: counterColor,
             kind: "hit",
             opacity: fadeAfter(clashAt + aftermathMs),
-            aoe: fx.aoe,
+            heat: fx.counterSimmer,
+            heatScale: 1,
+            // A heated counter bursts on whoever it is thrown back at.
+            aoe: fx.aoe || (fx.counterSimmer ?? 0) >= SIMMER_BLAST_HEAT,
             aoeScale: fx.aoeScale ?? 1,
             growAt: clashAt + aftermathMs,
           });
@@ -1792,6 +2263,8 @@ export function ShotEffect({ fx, vs = 1, onDone }) {
       {bolts.flatMap((b, i) => {
         // A Mega Morph flies with the very same animation, simply scaled up to show the mega damage.
         const bvs = b.mega ? vs * MEGA_ANIM_SCALE : vs;
+        if (b.glassFrom) return glassShapes(b, bvs, `glass-${i}`);
+        if (b.simmerFrom) return simmerShapes(b, bvs, `heat-${i}`);
         if (b.helixFrom) return helixShapes(b, bvs, `helix-${i}`);
         if (b.pounceFrom) return pounceShapes(b, bvs, `pounce-${i}`);
         if (b.skipFrom) return timeSkipShapes(b, bvs, `skip-${i}`);
@@ -1848,7 +2321,7 @@ export function ShotEffect({ fx, vs = 1, onDone }) {
             <circle className="shot-fx-burst shot-fx-burst--clash" cx={b.pos.x} cy={b.pos.y} r={20 * vs} style={{ "--fx-color": b.color }} />
             <circle className="shot-fx-burst shot-fx-burst--clash" cx={b.pos.x} cy={b.pos.y} r={20 * vs} style={{ "--fx-color": b.mixColor }} />
           </g>
-        ) : b.element && !b.aoe ? null : (
+        ) : (b.element || b.glass != null || b.heat != null) && !b.aoe ? null : (
           // (A standard bolt's element explosion replaces this flat disc -- see elementBurst below.
           // An area blast keeps it, since it shows the blast radius.)
           <circle
@@ -1901,6 +2374,22 @@ export function ShotEffect({ fx, vs = 1, onDone }) {
         .map((b, i) => (
           <g key={`elburst-${i}`} transform={`translate(${b.pos.x} ${b.pos.y}) scale(${b.elScale ?? 1})`}>
             {elementBurst(b.element, Math.max(0, elapsed - b.growAt), mvs, typeColor(b.element), `eb${i}`)}
+          </g>
+        ))}
+      {/* Vitrel: glass bursting out of the target, bigger for every fracture spent (see glassBurst). */}
+      {bursts
+        .filter((b) => b.glass != null)
+        .map((b, i) => (
+          <g key={`glassburst-${i}`} transform={`translate(${b.pos.x} ${b.pos.y}) scale(${b.glassScale ?? 1})`} style={{ opacity: Math.min(1, b.opacity * 1.8) }}>
+            {glassBurst(b.glass, Math.max(0, elapsed - b.growAt), mvs, `gb${i}`)}
+          </g>
+        ))}
+      {/* Simmer: the impact grows with the Heat it let out (see simmerBurst). */}
+      {bursts
+        .filter((b) => b.heat != null)
+        .map((b, i) => (
+          <g key={`heatburst-${i}`} transform={`translate(${b.pos.x} ${b.pos.y}) scale(${b.heatScale ?? 1})`} style={{ opacity: Math.min(1, b.opacity * 1.8) }}>
+            {simmerBurst(b.heat, Math.max(0, elapsed - b.growAt), mvs, `hb${i}`)}
           </g>
         ))}
       {/* The ricochet streak's impact: eight steel shards fly straight out of the target. */}
@@ -2123,6 +2612,10 @@ function statusEffectBadges(statusEffects) {
   if (statusEffects.marked) badges.push({ key: "marked", label: "Marked -- takes splash damage from Arcling's static arcs" });
   const adaptedHits = Math.max(0, ...Object.values(statusEffects.adapted || {}).map(Number));
   if (adaptedHits > 0) badges.push({ key: "adapted", label: `Sampled -- the next hit from a Helixel lands ${adaptedHits * 25}% harder` });
+  const fractured = Number(statusEffects.fracture?.stacks) || 0;
+  if (fractured > 0) {
+    badges.push({ key: "fracture", label: `Fractured ×${fractured} -- slugs +${fractured * FRACTURE_POWER_PER_STACK} power, takes +${fractured * FRACTURE_DAMAGE_PER_STACK} damage` });
+  }
   if (statusEffects.powerSurge) badges.push({ key: "power-surge", label: "Power surge -- every other shot this turn has its power doubled" });
   return badges;
 }
@@ -2138,6 +2631,13 @@ function Token({ combatant, label, isActive, isSelected, isActing, draggable, is
   const offX = (mountedRider ? 15 : 0) * scale;
   const offY = (mountedRider ? -15 : 0) * scale;
   const badges = statusEffectBadges(combatant.statusEffects);
+  const heat = combatant.kind === "character" ? Math.max(0, ...Object.values(combatant.statusEffects?.simmer || {}).map(Number)) : 0;
+  if (heat > 0) {
+    badges.push({
+      key: "simmer",
+      label: heat >= SIMMER_MAX_HEAT ? "Simmer at full Heat -- about to boil over" : `Simmer Heat ${heat}/${SIMMER_MAX_HEAT} (+${heat * SIMMER_POWER_PER_HEAT} power)`,
+    });
+  }
   const fraction =
     combatant.kind === "mecha"
       ? combatant.maxStructure > 0
@@ -2229,6 +2729,9 @@ export default function CombatMap({
   actingCombatantId,
   rangeRing,
   placement = null,
+  // An armed Attack (see AimPreview): clicks then report what they would shoot.
+  aim = null,
+  onCancelAim,
   onRotatePlacement,
   mountRing,
   wallRunId,
@@ -2538,6 +3041,7 @@ export default function CombatMap({
               style: Boolean(shotResolved.style),
               countered: shotResolved.countered,
               counterSlugType: shotResolved.counterSlugType,
+              counterSimmer: shotResolved.counterSimmer ?? null,
               // Where the incoming shot and the counter actually collide, and
               // how far into the flight the counter launched -- sent only for
               // a countered shot. The clash point rides how late the counter
@@ -2710,10 +3214,32 @@ export default function CombatMap({
     setDrawing({ x1: pt.x, y1: pt.y, x2: pt.x, y2: pt.y });
   }
 
+  // What this viewer can see: Thugglet's invisibility and burrowing hide a token
+  // from everyone but the DM and the combatant's own player.
+  const visibleCombatants = (encounter?.combatants || []).filter((c) => {
+    if (!c.statusEffects?.invisible && !isBurrowed(c)) return true;
+    return (
+      seesAll ||
+      (c.kind === "character" && c.refUserId === viewerUserId) ||
+      (c.kind === "npc" && viewerUserId != null && c.controllerUserId === viewerUserId)
+    );
+  });
+
+  // With an Attack armed, a click means "shoot here": work out what that hits.
+  const aimAt = (e) =>
+    aim
+      ? resolveAim(pointFor(e), { combatants: visibleCombatants, shooterId: aim.shooterId, profile: aim.profile, walls: encounter.walls, scale: markerS })
+      : null;
+
+  // A press on a token also raises a click on the map underneath; this flags it
+  // so one click is never handled (and never fired) twice.
+  const tokenPressRef = useRef(false);
+
   function handleTokenMouseDown(combatant, e) {
     if (e.button !== 0) return;
+    tokenPressRef.current = true;
     if (dragLocked || !isDraggable?.(combatant)) {
-      onTokenClick?.(combatant);
+      onTokenClick?.(combatant, aimAt(e));
       return;
     }
     setDrag({
@@ -2808,7 +3334,7 @@ export default function CombatMap({
         // Shift held on drop = the DM's free reposition (see handleTokenDragEnd).
         onTokenDragEnd?.(drag.combatant, point, Boolean(e?.shiftKey));
       } else {
-        onTokenClick?.(drag.combatant);
+        onTokenClick?.(drag.combatant, aimAt(e));
       }
       setDrag(null);
     }
@@ -2822,7 +3348,11 @@ export default function CombatMap({
     if (e.button !== 0 || drawMode || drag || waterMode) return;
     const pt = pointFor(e);
     if (showPreview) setPreviewOrigin(pt);
-    onBackgroundClick?.(pt);
+    if (tokenPressRef.current) {
+      tokenPressRef.current = false; // the token already handled this click
+      return;
+    }
+    onBackgroundClick?.(pt, aimAt(e));
   }
 
   const dragDist = drag ? Math.hypot(drag.x - drag.originX, drag.y - drag.originY) : 0;
@@ -2857,7 +3387,15 @@ export default function CombatMap({
         ref={svgRef}
         className={`combat-map ${drawMode || waterMode ? "combat-map--drawing" : ""} ${view.zoom > 1 && !drawMode && !waterMode ? "combat-map--pannable" : ""} ${panDrag?.moved ? "combat-map--panning" : ""}`}
         viewBox={`${view.x} ${view.y} ${viewW} ${viewH}`}
-        onMouseDown={handleBackgroundMouseDown}
+        onMouseDown={(e) => {
+          tokenPressRef.current = false; // a token press never reaches here
+          handleBackgroundMouseDown(e);
+        }}
+        onContextMenu={(e) => {
+          if (!aim) return;
+          e.preventDefault();
+          onCancelAim?.();
+        }}
         onMouseMove={handleMouseMove}
         onMouseUp={handleMouseUp}
         onMouseLeave={() => {
@@ -3025,19 +3563,10 @@ export default function CombatMap({
           </g>
         )}
 
-        {encounter.combatants
-          .filter((c) => {
-            // Thugglet's invisibility: the DM and the combatant's own player
-            // still see the token (dimmed, see `dimmed` below) -- every
-            // other player never gets it rendered at all, so there's
-            // nothing on the map for them to click/target either.
-            if (!c.statusEffects?.invisible && !isBurrowed(c)) return true;
-            return (
-              seesAll ||
-              (c.kind === "character" && c.refUserId === viewerUserId) ||
-              (c.kind === "npc" && viewerUserId != null && c.controllerUserId === viewerUserId)
-            );
-          })
+        {/* Thugglet's invisibility: the DM and the combatant's own player still see
+            the token (dimmed, see `dimmed` below) -- every other player never gets it
+            rendered at all, so there's nothing on the map to click or target. */}
+        {visibleCombatants
           // Mounted riders paint last so they sit on top of their mecha.
           .sort((a, b) => (a.mountedOn != null ? 1 : 0) - (b.mountedOn != null ? 1 : 0))
           .map((c) => {
@@ -3076,6 +3605,10 @@ export default function CombatMap({
               />
             );
           })}
+
+        {aim && !drawMode && !waterMode && (
+          <AimPreview svgRef={svgRef} getPoint={pointFor} aim={aim} combatants={visibleCombatants} walls={encounter.walls} markerS={markerS} />
+        )}
 
         {activeShots.map((fx) => (
           <ShotEffect key={fx.id} fx={fx} vs={markerS} onDone={() => removeShot(fx.id)} />

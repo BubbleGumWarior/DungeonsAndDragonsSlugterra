@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { CaretLeftIcon, CaretRightIcon, MagnifyingGlassIcon, XIcon } from "@phosphor-icons/react";
 import { useAuth } from "./AuthContext.jsx";
 import { useLiveState } from "./AccessSocket.jsx";
@@ -47,7 +47,8 @@ function variantKey(v) {
 
 // Every distinct slug the party has encountered, one entry per species (by
 // name) with its distinct variants in order: caught variants first, oldest
-// first, then any only ever seen on an NPC.
+// first, then any only ever seen on an NPC. A variant carries the ids of every
+// row folded into it, and is new only if none of those rows has been read.
 function buildSpecies(entries) {
   const byName = new Map();
   for (const entry of entries) {
@@ -59,17 +60,31 @@ function buildSpecies(entries) {
       const ordered = [...list].sort(
         (a, b) => Number(b.discovered) - Number(a.discovered) || new Date(a.firstSeenAt) - new Date(b.firstSeenAt)
       );
-      const seen = new Set();
-      const variants = ordered.filter((v) => {
-        const key = variantKey(v);
-        if (seen.has(key)) return false;
-        seen.add(key);
-        return true;
-      });
+      const byKey = new Map();
+      for (const row of ordered) {
+        const key = variantKey(row);
+        const variant = byKey.get(key);
+        if (!variant) byKey.set(key, { ...row, ids: [row.id] });
+        else {
+          variant.ids.push(row.id);
+          variant.isNew = variant.isNew && row.isNew;
+        }
+      }
+      const variants = [...byKey.values()];
       // A sealed sighting that just repeats a caught variant's art is the same slug.
-      const caughtArt = new Set(variants.filter((v) => v.discovered).map(artKey));
-      const kept = variants.filter((v) => v.discovered || !caughtArt.has(artKey(v)));
-      return { name, type: kept[0].type, variants: kept, discovered: kept.some((v) => v.discovered) };
+      const caughtByArt = new Map(variants.filter((v) => v.discovered).map((v) => [artKey(v), v]));
+      const kept = variants.filter((v) => {
+        const caught = !v.discovered && caughtByArt.get(artKey(v));
+        if (caught) caught.ids.push(...v.ids);
+        return !caught;
+      });
+      return {
+        name,
+        type: kept[0].type,
+        variants: kept,
+        discovered: kept.some((v) => v.discovered),
+        isNew: kept.some((v) => v.isNew),
+      };
     })
     .sort((a, b) => a.name.localeCompare(b.name));
 }
@@ -203,10 +218,17 @@ function VariantLedger({ variants, selected, onSelect }) {
   );
 }
 
-function SpeciesEntry({ species, number, onOpenImage }) {
-  const [selected, setSelected] = useState(0);
+function SpeciesEntry({ species, number, picked, onSeen, onOpenImage }) {
+  // Opens on the first unread variant, if there is one.
+  const [selected, setSelected] = useState(() => Math.max(0, species.variants.findIndex((x) => x.isNew)));
   const index = Math.min(selected, species.variants.length - 1);
   const v = species.variants[index];
+
+  // Only a page the player turned to counts as read -- not the one the book
+  // happens to fall open on.
+  useEffect(() => {
+    if (picked && v.isNew) onSeen(v.ids);
+  }, [picked, v, onSeen]);
   const sealed = !v.discovered;
   const multiple = species.variants.length > 1;
   const ballistics = typeBallistics(v.type);
@@ -231,8 +253,10 @@ function SpeciesEntry({ species, number, onOpenImage }) {
                 aria-selected={i === index}
                 className={`sp-ribbon ${i === index ? "sp-ribbon--on" : ""}`}
                 onClick={() => setSelected(i)}
+                aria-label={`Variant ${roman(i)}${variant.isNew ? ", new" : ""}`}
               >
                 {roman(i)}
+                {variant.isNew && <span className="sp-ribbon-new" aria-hidden="true" />}
               </button>
             ))}
           </div>
@@ -347,6 +371,18 @@ export default function Slugpedia({ onClose }) {
       .finally(() => setLoading(false));
   }, [token, slugpediaUpdate]);
 
+  const markSeen = useCallback(
+    (ids) => {
+      setEntries((prev) => prev.map((e) => (ids.includes(e.id) ? { ...e, isNew: false } : e)));
+      fetch("/api/slugpedia/seen", {
+        method: "POST",
+        headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+        body: JSON.stringify({ ids }),
+      }).catch(() => {});
+    },
+    [token]
+  );
+
   const species = useMemo(() => buildSpecies(entries), [entries]);
   const numbers = useMemo(() => new Map(species.map((s, i) => [s.name, i + 1])), [species]);
 
@@ -387,6 +423,7 @@ export default function Slugpedia({ onClose }) {
 
   const variantCount = species.reduce((n, s) => n + s.variants.length, 0);
   const sealedCount = species.filter((s) => !s.discovered).length;
+  const newCount = species.filter((s) => s.isNew).length;
 
   let lastLetter = "";
   return (
@@ -437,6 +474,7 @@ export default function Slugpedia({ onClose }) {
                       >
                         <Thumb entry={s.variants[0]} />
                         <span className="sp-index-name">{s.name}</span>
+                        {s.isNew && <span className="sp-new-tag">New</span>}
                         <span className="sp-leader" aria-hidden="true" />
                         <span className="sp-index-meta">
                           {s.variants.length > 1 && <em>{s.variants.length} variants</em>}
@@ -453,6 +491,7 @@ export default function Slugpedia({ onClose }) {
             <footer className="sp-index-foot">
               {species.length} species · {variantCount} variants
               {sealedCount > 0 && ` · ${sealedCount} sealed`}
+              {newCount > 0 && ` · ${newCount} new`}
             </footer>
           </section>
 
@@ -464,6 +503,8 @@ export default function Slugpedia({ onClose }) {
                     key={current.name}
                     species={current}
                     number={numbers.get(current.name)}
+                    picked={selectedName === current.name}
+                    onSeen={markSeen}
                     onOpenImage={(slug, form) => setViewer({ slug, form })}
                   />
                 </div>

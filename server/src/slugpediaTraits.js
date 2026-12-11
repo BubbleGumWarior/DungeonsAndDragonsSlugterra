@@ -73,6 +73,8 @@ export const EXTRA_FLAG_COLUMNS = [
   "time_skip",
   "lightning_strike",
   "dagger_throw",
+  "fracture",
+  "simmer",
 ];
 
 export const ALL_FLAG_COLUMNS = [...BASE_FLAG_COLUMNS, ...EXTRA_FLAG_COLUMNS];

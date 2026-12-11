@@ -116,7 +116,7 @@ function Row({
         )}
         {!seesAll && knowledge && <FoeSlugs name={combatant.name} knowledge={knowledge} />}
         {downed && <span className="combat-roster-status">{combatant.unconscious ? "Unconscious" : "Disabled"}</span>}
-        {combatant.data?.gear && (combatant.data.gear.ill || combatant.data.gear.tier !== "comfortable") && (
+        {combatant.data?.gear && (combatant.data.gear.ill || combatant.data.gear.tier !== "comfortable" || combatant.data.gear.hearth?.helps) && (
           <div className="combat-roster-effects">
             {combatant.data.gear.ill && (
               <span
@@ -132,6 +132,14 @@ function Row({
                 title={`${combatant.data.gear.outside} °C outside the comfortable range of their outfit (${combatant.data.gear.temp} °C here).`}
               >
                 {combatant.data.gear.side === "cold" ? "Cold" : combatant.data.gear.side === "hot" ? "Hot" : "Climate"}: {combatant.data.gear.tierLabel}
+              </span>
+            )}
+            {combatant.data.gear.hearth?.helps && (
+              <span
+                className="combat-roster-effect combat-roster-effect--hearth"
+                title={`${combatant.data.gear.hearth.slug} gives ${combatant.data.gear.hearth.degrees} °C more cold tolerance. Without it the cold here would be: ${combatant.data.gear.hearth.tierWithout}.`}
+              >
+                Warmed by {combatant.data.gear.hearth.slug}
               </span>
             )}
           </div>
@@ -218,7 +226,7 @@ function Row({
               className={`combat-roster-icon-btn ${autoOn ? "combat-roster-icon-btn--on" : ""}`}
               title={
                 autoOn
-                  ? "Auto-counter ON -- the server counters or dodges for them when it's worth it. Click to answer by hand."
+                  ? "Auto-counter ON -- the server counters for them when it's worth it, and otherwise has them try to dodge. Click to answer by hand."
                   : "Auto-counter OFF -- you answer their counter prompts. Click to let the server decide."
               }
               aria-label={`Auto-counter for ${combatant.name}`}

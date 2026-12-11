@@ -5,6 +5,7 @@ import rehypeSanitize, { defaultSchema } from "rehype-sanitize";
 import { BackpackIcon, PuzzlePieceIcon, ShieldIcon, TargetIcon, UserCircleIcon, UserIcon } from "@phosphor-icons/react";
 import SlugIcon from "./SlugIcon.jsx";
 import { parseRef } from "./noteLinks.js";
+import remarkNoHtml from "./remarkNoHtml.js";
 
 // Notes are stored as markdown and rendered here, never as HTML. Beyond what
 // Party Chat allows this adds headings, numbered lists, rules, tables, and the
@@ -18,12 +19,11 @@ const schema = {
   },
 };
 
-const REMARK_PLUGINS = [[remarkGfm, { singleTilde: false }]];
+const REMARK_PLUGINS = [remarkNoHtml, [remarkGfm, { singleTilde: false }]];
 const REHYPE_PLUGINS = [[rehypeSanitize, schema]];
 const DISALLOWED = ["img", "input", "code", "pre"];
 
 const urlTransform = (url) => (url.startsWith("ref:") ? url : defaultUrlTransform(url));
-const escapeHtml = (text) => text.replace(/</g, "\\<");
 
 export function RefIcon({ kind, size = 15 }) {
   if (kind === "slug") return <SlugIcon size={size} />;
@@ -87,7 +87,7 @@ export default function NoteRichText({ source, lookup, onOpenRef }) {
         unwrapDisallowed
         urlTransform={urlTransform}
       >
-        {escapeHtml(source)}
+        {source}
       </ReactMarkdown>
     </div>
   );

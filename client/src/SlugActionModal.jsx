@@ -12,7 +12,7 @@ import {
   LightningIcon,
   LockSimpleIcon,
 } from "@phosphor-icons/react";
-import { typeColor } from "./slugData.js";
+import { typeColor, slugLabel } from "./slugData.js";
 import { useShowLocked } from "./useShowLocked.js";
 import { canJoinDualShot, dualShotPairError, dualPreview } from "./dualShot.js";
 import "./SlugManagement.css";
@@ -146,7 +146,7 @@ export default function SlugActionModal({ slug, megaBlockedReason = null, dual =
     // Terrain actions the slug doesn't have are kept as locked rows, listed only on request.
     const terrain = TERRAIN_ACTIONS.map((a) => {
       const has = Boolean(slug[a.flag]);
-      return { ...a, id: a.type, group: "terrain", ...(has ? {} : { disabled: true, blocked: `${slug.name} can't do this` }) };
+      return { ...a, id: a.type, group: "terrain", ...(has ? {} : { disabled: true, blocked: `${slugLabel(slug)} can't do this` }) };
     });
     return [...slinger, ...terrain];
   }, [slug, showMega, megaEnabled, megaBlockedReason, showDual]);
@@ -203,7 +203,7 @@ export default function SlugActionModal({ slug, megaBlockedReason = null, dual =
   const header = (
     <div className="fire-head" style={{ "--type-color": color }}>
       <div className="fire-head-main">
-        <h2 className="fire-title">{slug.name}</h2>
+        <h2 className="fire-title">{slugLabel(slug)}</h2>
         <span className="fire-type">{slug.type}</span>
       </div>
       <div className="fire-stats" aria-label="Slug stats">
@@ -260,7 +260,7 @@ export default function SlugActionModal({ slug, megaBlockedReason = null, dual =
           className="slug-modal slug-action-modal fire-modal"
           role="dialog"
           aria-modal="true"
-          aria-label={`Dual shot with ${slug.name}`}
+          aria-label={`Dual shot with ${slugLabel(slug)}`}
           onClick={(e) => e.stopPropagation()}
         >
           <button type="button" className="fire-back" onClick={() => setStep("actions")}>
@@ -283,7 +283,7 @@ export default function SlugActionModal({ slug, megaBlockedReason = null, dual =
                   title={reason || undefined}
                   onClick={() => setPartnerId(p.id)}
                 >
-                  <span className="slug-dual-partner-name">{p.name}</span>
+                  <span className="slug-dual-partner-name">{slugLabel(p)}</span>
                   <span className="slug-dual-partner-type">{p.type}</span>
                   <span className="slug-dual-partner-stats">PWR {p.clashPower}</span>
                   {reason && <span className="slug-dual-partner-note">{reason}</span>}
@@ -400,7 +400,7 @@ export default function SlugActionModal({ slug, megaBlockedReason = null, dual =
         className="slug-modal slug-action-modal fire-modal"
         role="dialog"
         aria-modal="true"
-        aria-label={`Fire ${slug.name}`}
+        aria-label={`Fire ${slugLabel(slug)}`}
         onClick={(e) => e.stopPropagation()}
       >
         {header}

@@ -25,7 +25,7 @@ import { LOYALTY_TIER_MIN } from "../slugRules.js";
 import { advanceDay, getShipEffects, isTraveling } from "../travelService.js";
 import { worldHasWildlife } from "../planetRules.js";
 import { giveStarterOutfits } from "../seedDefaultOutfits.js";
-import { announceOutfitsChanged, getClimate, getWornOutfit } from "../outfitService.js";
+import { announceOutfitsChanged, getClimate, getHearth, getWornOutfit } from "../outfitService.js";
 import { climateSide, degreesOutside, effectiveRange, illnessChance } from "../outfitRules.js";
 
 const router = Router();
@@ -422,7 +422,9 @@ router.post(["/long-rest", "/heal-all"], requireDmEdit, async (req, res) => {
         continue;
       }
       const outfit = await getWornOutfit(pool, c.user_id);
-      const range = effectiveRange(outfit, characterSkillMod(c, "fortitude"));
+      // A Simmer keeps its owner warm through the night too.
+      const hearth = await getHearth(pool, c.user_id);
+      const range = effectiveRange(outfit, characterSkillMod(c, "fortitude"), hearth?.degrees ?? 0);
       const outside = degreesOutside(range, climate.restTemp);
       // Sleeping in Crew Quarters cuts the odds.
       if (outside > 0 && Math.random() < illnessChance(outside) * (1 - fx.illnessCutPct / 100)) {

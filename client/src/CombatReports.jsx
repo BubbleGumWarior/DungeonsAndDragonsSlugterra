@@ -40,6 +40,7 @@ const AWARD_ICONS = {
 };
 
 const VIA_LABELS = {
+  boil: "Boil-over",
   direct: "Direct hits",
   counter: "Reflected counters",
   splash: "Blast & splash",

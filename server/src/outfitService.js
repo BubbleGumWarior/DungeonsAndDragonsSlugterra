@@ -5,6 +5,7 @@ import { pool } from "./db.js";
 import { broadcastAll } from "./ws.js";
 import { climateTemperature, restTemperature, restsAboard, worldFacts } from "./planetRules.js";
 import { buildAtmosphere } from "./atmosphereRules.js";
+import { HEARTH_COLD_DEGREES } from "./outfitRules.js";
 import { aboardGravityG } from "./travelService.js";
 
 export function toClientOutfit(row) {
@@ -48,6 +49,15 @@ export async function grantOutfit(db, userId, templateId, { equip = false } = {}
 export async function getWornOutfit(db, userId) {
   const { rows } = await db.query("SELECT * FROM outfits WHERE user_id = $1 AND equipped LIMIT 1", [userId]);
   return rows[0] ?? null;
+}
+
+// The Simmer keeping this player warm (see HEARTH_COLD_DEGREES), or null.
+// Owning one is enough; `slug` is what they call it.
+export async function getHearth(db, userId) {
+  const { rows } = await db.query("SELECT name, nickname FROM slugs WHERE user_id = $1 AND simmer ORDER BY id LIMIT 1", [userId]);
+  if (!rows[0]) return null;
+  const { name, nickname } = rows[0];
+  return { slug: nickname ? `${nickname} (${name})` : name, degrees: HEARTH_COLD_DEGREES };
 }
 
 // The temperature the party is standing in right now: the world they are on, or

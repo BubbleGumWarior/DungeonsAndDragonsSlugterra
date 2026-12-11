@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import { ArrowsClockwiseIcon, BandaidsIcon, SparkleIcon } from "@phosphor-icons/react";
+import { ArrowsClockwiseIcon, BandaidsIcon, PencilSimpleIcon, SparkleIcon } from "@phosphor-icons/react";
 import {
   LOYALTY_TIER_LABELS,
   LOYALTY_TIERS,
@@ -9,6 +9,7 @@ import {
   loyaltyClashModifier,
   loyaltyAccuracyModifier,
   loyaltyTierColor,
+  canNickname,
 } from "./slugData.js";
 import SlugImage from "./SlugImage.jsx";
 import SlugImageModal from "./SlugImageModal.jsx";
@@ -31,6 +32,7 @@ function SlugCardFace({
   canFlip,
   onFlip,
   onOpenImage,
+  onRename,
 }) {
   const isVelocity = form === "velocity";
   const image = isVelocity ? slug.velocityImage : slug.protoformImage;
@@ -93,7 +95,25 @@ function SlugCardFace({
         <SlugImage image={image} form={form} size={size} onOpen={() => onOpenImage(form)} />
         <div className="slug-card-identity">
           <span className="slug-card-form-tag">{isVelocity ? "Velocity Form" : "Protoform"}</span>
-          <h3 className="slug-card-name">{slug.name}</h3>
+          <h3 className="slug-card-name">
+            {slug.nickname || slug.name}
+            {onRename && !redacted && canNickname(slug) && (
+              <button
+                type="button"
+                className="slug-card-rename-btn"
+                aria-label={`Give ${slug.name} a nickname`}
+                title={slug.nickname ? "Change nickname" : "Give it a nickname"}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onRename(slug);
+                }}
+              >
+                <PencilSimpleIcon weight="bold" />
+              </button>
+            )}
+          </h3>
+          {/* A nicknamed slug keeps its real name in view. */}
+          {slug.nickname && !redacted && <span className="slug-card-species">{slug.name}</span>}
           {/* Hovering (or focusing) the element chip reveals what that type
               does to a shot: its range/accuracy modifiers and on-hit effect. */}
           <div
@@ -238,6 +258,7 @@ export default function SlugCard({
   onClick,
   actions,
   redacted = false,
+  onRename,
 }) {
   const [flipped, setFlipped] = useState(false);
   const [viewerForm, setViewerForm] = useState(null);
@@ -281,6 +302,7 @@ export default function SlugCard({
     canFlip,
     onFlip: () => setFlipped((f) => !f),
     onOpenImage: setViewerForm,
+    onRename,
   };
 
   return (

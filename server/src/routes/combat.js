@@ -15,6 +15,7 @@ import { toClientBlaster } from "./blasters.js";
 import { toClientCharacter } from "./characters.js";
 import { EQUIPMENT_SLOT, meleeDamageFor, DEFAULT_MELEE_TYPE } from "../equipmentRules.js";
 import { recordSlugpediaEntry } from "../slugpediaStore.js";
+import { FLOPPER_NAME } from "../huntRules.js";
 import { recordCombatEvent, publishCombatReport } from "../combatStats.js";
 import { slugReturnTurns, syncTempoAura } from "../slugAura.js";
 import {
@@ -53,6 +54,20 @@ import {
   shotDistanceFraction,
   shotTimeAtFraction,
   daggerThrowPlan,
+  FRACTURE_MAX_STACKS,
+  FRACTURE_POWER_PER_STACK,
+  FRACTURE_DAMAGE_PER_STACK,
+  FRACTURE_SELF_RETURN_TURNS,
+  fractureStacksOf,
+  fractureDamageBonus,
+  applyFractureToSlug,
+  SIMMER_MAX_HEAT,
+  SIMMER_BOIL_DAMAGE,
+  SIMMER_BLAST_HEAT,
+  simmerHeatOf,
+  withSimmerHeat,
+  simmerStep,
+  applyHeatToSlug,
   lerpPoint,
   isSupportiveSlug,
   resolveClash,
@@ -176,6 +191,9 @@ import {
   STYLE_FAME_BONUS,
   CLASH_TRIPLE_MULTIPLIER,
   CONE_HALF_ANGLE_DEG,
+  pickAimTarget,
+  isOffCentre,
+  blastEscapePoint,
   CONE_LENGTH,
   CONE_DAMAGE_FRACTION,
   pointInCone,
@@ -234,7 +252,7 @@ import {
 } from "../combatRules.js";
 import { evaluateAutoCounter } from "../autoCounter.js";
 import { buildGearSnapshot } from "../outfitRules.js";
-import { currentAtmosphere, getClimate, getWornOutfit } from "../outfitService.js";
+import { currentAtmosphere, getClimate, getHearth, getWornOutfit } from "../outfitService.js";
 import {
   atmosphereBallistics,
   blindBlocked,
@@ -502,6 +520,7 @@ async function characterGearSnapshot(character, tempC = null) {
     fortitudeMod: characterSkillMod(character, "fortitude"),
     temp,
     ill: Boolean(character.ill),
+    hearth: await getHearth(pool, character.user_id),
   });
 }
 
@@ -1445,8 +1464,8 @@ async function equipNpcCombatant(
          voids_fire_clash, clears_fire_terrain, causes_disarm, disarm_zone, mind_scramble, swaps_position,
          friction_shift, crosswind_zone, skips_reload,
          emotion_surge, uncounterable, damage_tripled, static_mark,
-         equipped_blaster_id, magazine_slot, tempo_aura, power_surge, heal_over_time, grapple, causes_stun, stalls_slugs, amplifies_partner, pulls_metal, phases_walls, mirrors_clash, surrounds_target, ambush_tripled, summons_plant, causes_burn, massive_aoe, random_statuses, summons_ghost, potent_poison, causes_bleed, life_drain, adaptive_strain, pounce_strike, time_skip, lightning_strike, dagger_throw)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32,$33,$34,$35,$36,$37,$38,$39,$40,$41,$42,$43,$44,$45,$46,$47,$48,$49,$50,$51,$52,$53,$54,$55,$56,$57,$58,$59,$60,$61,$62,$63,$64,$65,$66,$67,$68,$69,$70,$71,$72,$73,$74,$75,$76,$77,$78)
+         equipped_blaster_id, magazine_slot, tempo_aura, power_surge, heal_over_time, grapple, causes_stun, stalls_slugs, amplifies_partner, pulls_metal, phases_walls, mirrors_clash, surrounds_target, ambush_tripled, summons_plant, causes_burn, massive_aoe, random_statuses, summons_ghost, potent_poison, causes_bleed, life_drain, adaptive_strain, pounce_strike, time_skip, lightning_strike, dagger_throw, fracture, simmer)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32,$33,$34,$35,$36,$37,$38,$39,$40,$41,$42,$43,$44,$45,$46,$47,$48,$49,$50,$51,$52,$53,$54,$55,$56,$57,$58,$59,$60,$61,$62,$63,$64,$65,$66,$67,$68,$69,$70,$71,$72,$73,$74,$75,$76,$77,$78,$79,$80)
        RETURNING *`,
       [
         st.id,
@@ -1527,6 +1546,8 @@ async function equipNpcCombatant(
         st.time_skip,
         st.lightning_strike,
         st.dagger_throw,
+        st.fracture,
+        st.simmer,
       ]
     );
     broadcastAll({ type: "slug-updated", userId: null, slug: toClientSlug(slugRows[0]) });
@@ -1662,7 +1683,9 @@ router.post("/encounters/:id/npc-combatants", requireDmEdit, async (req, res) =>
 // loadout from the template's pools: one blaster, biased toward the
 // lower-quality options, then a magazine's worth of slugs, biased toward the
 // lower-rarity options. Every grunt of the same type comes out a little
-// different and a little weaker than a hand-built NPC.
+// different and a little weaker than a hand-built NPC. With the template's
+// fill_with_floppers on, a pool smaller than the magazine is carried once each
+// and Floppers take the leftover slots.
 router.post("/encounters/:id/grunt-combatants", requireDmEdit, async (req, res) => {
   const encounterId = Number(req.params.id);
   const { gruntTemplateId, x, y, team } = req.body || {};
@@ -1733,8 +1756,15 @@ router.post("/encounters/:id/grunt-combatants", requireDmEdit, async (req, res) 
         [template.slug_template_ids]
       );
       if (pool_.length) {
-        chosenSlugIds = weightedSample(pool_, magSize, (s) => (RARITY_MAX - (s.rarity ?? 5) + 1) ** 2).map((s) => s.id);
+        chosenSlugIds =
+          template.fill_with_floppers && pool_.length < magSize
+            ? pool_.map((s) => s.id)
+            : weightedSample(pool_, magSize, (s) => (RARITY_MAX - (s.rarity ?? 5) + 1) ** 2).map((s) => s.id);
       }
+    }
+    if (template.fill_with_floppers && chosenSlugIds.length < magSize) {
+      const { rows } = await pool.query("SELECT id FROM slug_templates WHERE name = $1 LIMIT 1", [FLOPPER_NAME]);
+      if (rows[0]) chosenSlugIds.push(...Array(magSize - chosenSlugIds.length).fill(rows[0].id));
     }
 
     await equipNpcCombatant(combatant, encounterId, {
@@ -1861,6 +1891,11 @@ router.post("/encounters/:id/start", requireDmEdit, async (req, res) => {
       }`
     );
     await insightOpeningRead(id, combatantRows);
+    // The opening group's first turn has started too.
+    if (opening.members.length > 0) {
+      for (const member of opening.members) await simmerTurnStart({ id }, member.id);
+      await broadcastEncounter(id);
+    }
     res.json({ encounter });
   } catch (err) {
     console.error(err);
@@ -1909,6 +1944,80 @@ async function perceptionSweep(encounterId, observer) {
     }
     await updateCombatant(c.id, { status_effects: JSON.stringify(next) });
     await pushCombatLog(encounterId, `${observer.name} spots ${c.name} ${notes.join(" and ")} (${rollText})!`);
+  }
+}
+
+const simmerReleaseLog = (owner, slug) =>
+  `${owner}'s ${slug.nickname || slug.name} lets out ${slug.heat_spent} Heat -- ${slug.clash_power} power${
+    slug.heat_spent >= SIMMER_BLAST_HEAT ? ", and it will burst" : ""
+  }!`;
+
+// Simmer: every chambered, ready `simmer` slug gains 1 Heat as its slinger's
+// turn starts, and one already at the maximum boils over instead. Heat holds
+// steady while the slinger couldn't fire it anyway (cooling down, un-chambered,
+// blaster disabled, or no air to burn in). An NPC's build-up is never logged:
+// its slugs stay hidden until fired (see insightOpeningRead).
+async function simmerTurnStart(encounter, combatantId) {
+  const combatant = await getCombatant(combatantId);
+  if (!combatant || combatant.unconscious || combatant.disabled) return;
+  if (combatant.status_effects?.disarmed?.turnsLeft > 0) return;
+  const isNpc = combatant.kind === "npc";
+  const ownerId = isNpc ? combatant.id : combatant.kind === "character" ? combatant.ref_user_id : null;
+  if (!ownerId) return;
+  const { rows } = await pool.query(
+    `SELECT s.* FROM slugs s
+     JOIN blasters b ON b.id = s.equipped_blaster_id
+     WHERE s.${isNpc ? "owner_combatant_id" : "user_id"} = $1 AND s.simmer AND b.equip_slot IS NOT NULL
+     ORDER BY s.id`,
+    [ownerId]
+  );
+  const air = rows.length > 0 ? await getEncounterAtmosphere(combatant.encounter_id) : null;
+  const ready = rows.filter(
+    (s) => s.loaded !== false && (s.cooldown_turns_left || 0) === 0 && (s.energy_pips || []).some(Boolean) && !fireBlocked(air, s)
+  );
+  if (ready.length === 0) return;
+
+  let status = combatant.status_effects || {};
+  const built = [];
+  const boiled = [];
+  for (const slug of ready) {
+    const step = simmerStep(simmerHeatOf(status, slug.id));
+    status = withSimmerHeat(status, slug.id, step.heat);
+    if (step.boiled) boiled.push(slug);
+    else built.push({ slug, heat: step.heat });
+  }
+  await updateCombatant(combatant.id, { status_effects: JSON.stringify(status) });
+
+  const encounterId = encounter.id;
+  if (!isNpc) {
+    for (const { slug, heat } of built) {
+      await pushCombatLog(
+        encounterId,
+        `${combatant.name}'s ${slug.nickname || slug.name} simmers -- Heat ${heat}/${SIMMER_MAX_HEAT}${
+          heat === SIMMER_MAX_HEAT ? ". Fire it this turn or it boils over!" : "."
+        }`
+      );
+    }
+  }
+  for (const slug of boiled) {
+    const target = await getCombatant(combatant.id);
+    const name = slug.nickname || slug.name;
+    if (target.current_grit === null) continue;
+    const { riderDamage, note } = await absorbRiderDamage(target, SIMMER_BOIL_DAMAGE);
+    const newGrit = Math.max(0, target.current_grit - riderDamage);
+    const updated = await updateCombatant(target.id, { current_grit: newGrit });
+    await syncCharacterFromCombatant(updated);
+    await recordCombatEvent(encounterId, "damage", {
+      actor: target,
+      target,
+      amount: Math.min(riderDamage, target.current_grit),
+      via: "boil",
+      slug: slug.name,
+      slugType: slug.type,
+      kill: newGrit === 0 && target.current_grit > 0,
+    });
+    await pushCombatLog(encounterId, `${target.name}'s ${name} BOILS OVER -- ${riderDamage} damage, and its Heat is gone.${note}`);
+    if (newGrit === 0 && !target.unconscious) await triggerKnockoutRoll(target.id, "grit");
   }
 }
 
@@ -2044,6 +2153,8 @@ async function beginCombatantTurn(encounter, nextCombatant, wrapped) {
     }
     await pushCombatLog(encounterId, `${nextCombatant.name} recovers ${regenHealed} Grit from their regeneration.`);
   }
+
+  await simmerTurnStart(encounter, nextCombatant.id);
 
   // A terrified slinger's flight is movement like any other: running out of (or through) the
   // reach of a bloom or ghost gets them bitten as they go.
@@ -3319,7 +3430,7 @@ async function wearBlaster(blaster) {
   if (rows[0]) broadcastAll({ type: "blaster-updated", userId: rows[0].user_id, blaster: toClientBlaster(rows[0]) });
 }
 
-async function spendEnergyPip(slugId, count = 1) {
+async function spendEnergyPip(slugId, count = 1, { maxReturnTurns = Infinity } = {}) {
   if (!slugId) return;
   const { rows } = await pool.query("SELECT * FROM slugs WHERE id = $1", [slugId]);
   const slug = rows[0];
@@ -3343,7 +3454,7 @@ async function spendEnergyPip(slugId, count = 1) {
   // A normal slug comes back from cooldown un-chambered (`loaded` false) and
   // waits on a Reload action; only a self-loading slug (Lentus) stays loaded.
   await pool.query("UPDATE slugs SET cooldown_turns_left = $1, loaded = $2 WHERE id = $3", [
-    await slugReturnTurns(slug),
+    Math.min(await slugReturnTurns(slug), maxReturnTurns),
     selfLoads,
     slugId,
   ]);
@@ -3382,8 +3493,8 @@ async function recordSlugShots(combatant, slugIds) {
     changed = true;
     broadcastAll({ type: "slug-updated", userId: updated[0].user_id, slug: toClientSlug(updated[0]) });
     if (rose) {
-      await pushCombatLog(combatant.encounter_id, `${slug.name} has warmed to ${combatant.name} -- now ${LOYALTY_TIER_LABELS[tier]}!`);
-      notifyUser(combatant.ref_user_id, { type: "slug-tier-up", slugId, slugName: slug.name, tier });
+      await pushCombatLog(combatant.encounter_id, `${slug.nickname || slug.name} has warmed to ${combatant.name} -- now ${LOYALTY_TIER_LABELS[tier]}!`);
+      notifyUser(combatant.ref_user_id, { type: "slug-tier-up", slugId, slugName: slug.nickname || slug.name, tier });
     }
   }
   // slug-updated is a single slot (a dual shot sends two); this signal makes
@@ -3453,7 +3564,7 @@ async function rechargeAnotherSlug(userId, excludeSlugIds) {
       slug.id,
     ]);
     broadcastAll({ type: "slug-updated", userId, slug: toClientSlug(updated[0]) });
-    return slug.name;
+    return slug.nickname || slug.name;
   }
   return null;
 }
@@ -3478,7 +3589,7 @@ async function drainRandomEnergyPip(target) {
   const next = pips.map((p, i) => (i === idx ? false : p));
   const { rows: updated } = await pool.query("UPDATE slugs SET energy_pips = $1 WHERE id = $2 RETURNING *", [JSON.stringify(next), slug.id]);
   broadcastAll({ type: "slug-updated", userId: updated[0].user_id, slug: toClientSlug(updated[0]) });
-  return slug.name;
+  return slug.nickname || slug.name;
 }
 
 async function findEligibleCounterSlugs(target) {
@@ -3527,7 +3638,9 @@ async function findEligibleCounterSlugs(target) {
         s.loaded !== false &&
         (s.ap_cost || 0) <= availableAp
     )
-    .map(applyLoyaltyToSlug);
+    .map(applyLoyaltyToSlug)
+    .map((s) => applyFractureToSlug(s, fractureStacksOf(target.status_effects)))
+    .map((s) => applyHeatToSlug(s, target.status_effects));
 }
 
 // Bug fix bundled with the Speedstinger work below: this was still using a
@@ -3678,8 +3791,11 @@ async function absorbWithShield(target, damage, { pierceShield = false } = {}) {
 // its share first, then the rider's shield takes what's left.
 async function absorbRiderDamage(target, amount, { electric = false, stat = null, pierceShield = false } = {}) {
   const soaked = await soakByMecha(target, amount, { electric, stat });
-  const shielded = await absorbWithShield(target, soaked.riderDamage, { pierceShield });
-  return { ...soaked, riderDamage: shielded.riderDamage, note: (soaked.note || "") + shielded.note };
+  // Fracture: damage that reaches the slinger is bigger (the shield can still take it).
+  const brittle = soaked.riderDamage > 0 ? fractureDamageBonus(target.status_effects) : 0;
+  const shielded = await absorbWithShield(target, soaked.riderDamage + brittle, { pierceShield });
+  const brittleNote = brittle > 0 ? ` Their fractures add ${brittle} damage.` : "";
+  return { ...soaked, riderDamage: shielded.riderDamage, note: (soaked.note || "") + brittleNote + shielded.note };
 }
 
 async function soakByMecha(target, amount, { electric = false, stat = null } = {}) {
@@ -4637,6 +4753,13 @@ async function dealHit(
     // True when this hit is the outcome of a counter-clash (see resolveCounterOffer) -- Metal's
     // uncountered bonus doesn't apply then.
     countered = false,
+    // Free aim: where the slug actually landed. `blastPoint` centres an AOE blast
+    // there, and `shoveFrom` is what a knockback pushes directly away from -- unless
+    // it landed dead on the target, which shoves away from the shooter as usual.
+    blastPoint = null,
+    shoveFrom = null,
+    // Combatants who dived clear of this shot's cone (see settleBlastDodges).
+    coneExcluded = [],
   } = {}
 ) {
   const shooter = await getCombatant(shooterCombatantId);
@@ -4814,7 +4937,8 @@ async function dealHit(
       // Doesn't stack -- a fresh Fire hit just refreshes the duration and
       // recalculates the damage off this hit's own clashPower. (Wildfire's
       // dual-shot combo doubles it -- burnMult.)
-      burnDamage = computeBurnDamage(slug.clash_power) * (slug.dual?.burnMult ?? 1);
+      // Simmer's Heat boosts the hit, not the burn (see applyHeatToSlug).
+      burnDamage = computeBurnDamage(slug.burn_power ?? slug.clash_power) * (slug.dual?.burnMult ?? 1);
       nextStatus.burning = { turnsLeft: burnTurnsOf(air), damage: burnDamage, by: shooter.id };
     }
     let poisonStacks = 0;
@@ -4985,6 +5109,12 @@ async function dealHit(
     // down, after this combatant's own status_effects write lands, so their
     // ids are on hand to store into it.
     const spawnMirage = Boolean(slug.mirage_decoy && isSelfTarget);
+    // Vitrel fired at yourself: one more Fracture stack for the rest of the fight.
+    let fractureGained = 0;
+    if (slug.fracture && isSelfTarget) {
+      fractureGained = Math.min(FRACTURE_MAX_STACKS, fractureStacksOf(nextStatus) + 1);
+      nextStatus.fracture = { stacks: fractureGained };
+    }
 
     const updated = await updateCombatant(target.id, {
       current_grit: newGrit,
@@ -5068,6 +5198,9 @@ async function dealHit(
       : isSelfTarget
       ? `${shooter.name} braces behind ${slug.name}.${mirageLog}`
       : `${target.name} takes ${gritDamage} Grit damage${metalNote}${newGrit === 0 ? " and is at 0 Grit!" : ""}.${riderAbsorbNote}${mirageLog}${ambushed ? " It strikes from the dark -- triple damage!" : ""}`;
+    if (fractureGained > 0) {
+      log += ` ${shooter.name} is fractured ${fractureGained}/${FRACTURE_MAX_STACKS} -- their slugs gain +${fractureGained * FRACTURE_POWER_PER_STACK} power, but they take +${fractureGained * FRACTURE_DAMAGE_PER_STACK} damage.`;
+    }
     if (shooterRegenPerTurn > 0) {
       log += ` ${shooter.name} is bathed in a restorative glow -- they'll recover ${shooterRegenPerTurn} Grit at the start of each of their next ${REGEN_DURATION_TURNS} turns.`;
     }
@@ -5233,7 +5366,8 @@ async function dealHit(
       if (isInsideAnyZone(encRow?.zones, { x: target.x, y: target.y }, "anchor")) {
         log += ` ${target.name} doesn't budge -- something is anchoring them in place!`;
       } else {
-        const kb = knockbackTarget(knockbackOrigin, { x: target.x, y: target.y }, withMapEdges(encRow?.walls, encRow?.map_width, encRow?.map_height), kbDistance);
+        const pushedFrom = shoveFrom && isOffCentre(shoveFrom, target, encRow?.map_width) ? shoveFrom : knockbackOrigin;
+        const kb = knockbackTarget(pushedFrom, { x: target.x, y: target.y }, withMapEdges(encRow?.walls, encRow?.map_width, encRow?.map_height), kbDistance);
         scheduleKnockback(encounterId, target.id, kb.point, windowMs, firedAt);
         if (kb.hitWall) {
           log += ` ${target.name} is knocked into a wall!`;
@@ -5303,14 +5437,16 @@ async function dealHit(
     if (newGhost) await plantBiteNearby(newGhost);
   }
 
-  // AOE Blast: everyone else within AOE_RADIUS of the target takes the same
-  // hit too, at full effect (not halved like a chain arc). Each splash hit
-  // is its own automatic dealHit -- no attack roll, no counter-clash, and
-  // isSplash keeps it from re-triggering AOE/chain off of itself.
+  // AOE Blast: everyone else within AOE_RADIUS of where the slug landed takes
+  // the same hit too, at full effect (not halved like a chain arc). Each splash
+  // hit is its own automatic dealHit -- no attack roll, no counter-clash, and
+  // isSplash keeps it from re-triggering AOE/chain off of itself. A knockback
+  // slug shoves them away from the centre of the blast.
   if (slug.aoe_blast && !isSplash) {
-    const nearby = await findAoeTargets(encounterId, { x: target.x, y: target.y }, [shooter.id, target.id], aoeRadiusMult(slug));
+    const centre = blastPoint ?? { x: target.x, y: target.y };
+    const nearby = await findAoeTargets(encounterId, centre, [shooter.id, target.id], aoeRadiusMult(slug));
     for (const other of nearby) {
-      const splashLog = await dealHit(encounterId, shooter.id, other.id, slug, { windowMs, firedAt, isSplash: true });
+      const splashLog = await dealHit(encounterId, shooter.id, other.id, slug, { windowMs, firedAt, isSplash: true, shoveFrom: centre });
       log += ` The blast also catches ${other.name}: ${splashLog}`;
     }
   }
@@ -5318,35 +5454,48 @@ async function dealHit(
   // Thornlash: not a circular splash -- the primary target already took a
   // full, ordinary hit above. A cone of spikes then fans out *beyond* the
   // impact point, continuing the shot's own line of travel (apex = the
-  // target's position, "from" = wherever the shot came from), dealing
-  // CONE_DAMAGE_FRACTION of clashPower to anyone else it catches.
+  // target's position, "from" = wherever the shot came from).
   if (slug.cone_blast && !isSplash) {
-    const apex = { x: target.x, y: target.y };
-    const { rows: coneCandidates } = await pool.query(
-      "SELECT * FROM combatants WHERE encounter_id = $1 AND id != $2 AND id != $3 AND unconscious = false AND disabled = false",
-      [encounterId, shooter.id, target.id]
-    );
-    const coneAmount = Math.max(1, Math.round(slug.clash_power * CONE_DAMAGE_FRACTION));
-    for (const c of coneCandidates) {
-      if (c.kind === "decoy" || c.kind === "plant" || c.kind === "ghost" || isBurrowed(c)) continue; // decoys only pop from a direct hit, see dealHit
-      if (c.current_grit === null && c.current_structure === null) continue;
-      if (!pointInCone(apex, knockbackOrigin, { x: c.x, y: c.y }, CONE_HALF_ANGLE_DEG, CONE_LENGTH)) continue;
-      // A Healing slug's cone mends instead of hurting -- same reduced fraction
-      // of its power, straight onto Grit (a Structure-only mecha has none to mend).
-      if (slug.type === "Healing" && !slug.random_statuses) {
-        if (c.current_grit === null) continue;
-        const mended = Math.min(c.max_grit ?? c.current_grit, c.current_grit + coneAmount * HEAL_POWER_MULTIPLIER);
-        const updatedCone = await updateCombatant(c.id, { current_grit: mended });
-        await syncCharacterFromCombatant(updatedCone);
-        log += ` The healing light also reaches ${c.name} -- ${mended - c.current_grit} Grit restored.`;
-        continue;
-      }
-      const hit = await applyEnvironmentalDamage(c, coneAmount, slug.type, { by: shooter, via: "cone", slug: slug.name });
-      log += ` The cone of spikes also catches ${c.name} -- ${hit.amount} Grit damage${hit.note}.`;
-      if (hit.newGrit === 0 && !c.unconscious) await triggerKnockoutRoll(c.id, "grit");
-    }
+    log += await applyConeSpikes(encounterId, shooter, { x: target.x, y: target.y }, knockbackOrigin, slug, [target.id, ...coneExcluded]);
   }
 
+  return log;
+}
+
+// Who a cone of spikes opening at `apex`, away from `from`, can reach.
+async function findConeTargets(encounterId, apex, from, excludeIds) {
+  const { rows } = await pool.query(
+    "SELECT * FROM combatants WHERE encounter_id = $1 AND unconscious = false AND disabled = false",
+    [encounterId]
+  );
+  return rows.filter((c) => {
+    if (excludeIds.includes(c.id)) return false;
+    if (c.kind === "decoy" || c.kind === "plant" || c.kind === "ghost" || isBurrowed(c)) return false; // decoys only pop from a direct hit, see dealHit
+    if (c.current_grit === null && c.current_structure === null) return false;
+    return pointInCone(apex, from, { x: c.x, y: c.y }, CONE_HALF_ANGLE_DEG, CONE_LENGTH);
+  });
+}
+
+// Deals CONE_DAMAGE_FRACTION of clashPower to everyone the cone catches.
+// Returns the log text to append.
+async function applyConeSpikes(encounterId, shooter, apex, from, slug, excludeIds) {
+  let log = "";
+  const coneAmount = Math.max(1, Math.round(slug.clash_power * CONE_DAMAGE_FRACTION));
+  for (const c of await findConeTargets(encounterId, apex, from, [shooter.id, ...excludeIds])) {
+    // A Healing slug's cone mends instead of hurting -- same reduced fraction
+    // of its power, straight onto Grit (a Structure-only mecha has none to mend).
+    if (slug.type === "Healing" && !slug.random_statuses) {
+      if (c.current_grit === null) continue;
+      const mended = Math.min(c.max_grit ?? c.current_grit, c.current_grit + coneAmount * HEAL_POWER_MULTIPLIER);
+      const updatedCone = await updateCombatant(c.id, { current_grit: mended });
+      await syncCharacterFromCombatant(updatedCone);
+      log += ` The healing light also reaches ${c.name} -- ${mended - c.current_grit} Grit restored.`;
+      continue;
+    }
+    const hit = await applyEnvironmentalDamage(c, coneAmount, slug.type, { by: shooter, via: "cone", slug: slug.name });
+    log += ` The cone of spikes also catches ${c.name} -- ${hit.amount} Grit damage${hit.note}.`;
+    if (hit.newGrit === 0 && !c.unconscious) await triggerKnockoutRoll(c.id, "grit");
+  }
   return log;
 }
 
@@ -5430,6 +5579,10 @@ function broadcastShotFx(fx) {
       // Bladier: throws a knife at a wall in its way. `piercePoint` is set only when there is one --
       // without it nothing is thrown and the shot is just the ordinary Metal bolt.
       dagger: Boolean(fx.slug.dagger_throw),
+      // Vitrel: how many Fracture stacks this shot spent (0-3), null for any other slug.
+      fracture: fx.slug.fracture ? (fx.slug.fracture_consumed ?? 0) : null,
+      // Simmer: how much Heat this shot let out (0-5), null for any other slug.
+      simmer: fx.slug.simmer ? (fx.slug.heat_spent ?? 0) : null,
       piercePoint: fx.piercePoint ?? null,
       // A dual shot: the second element (its bolt shows both colours) and the
       // partner slug's id, so clients can prefetch its art too.
@@ -5532,11 +5685,11 @@ function broadcastRamFailFx({ fromPos, toPos }) {
 // having delayed that animation's start.
 function broadcastShotResolved(
   offer,
-  { outcome, countered = false, counterSlugType = null, counterSlugName = null, impactPoint = null, clashPoint = null, counterAtMs = null, style = false }
+  { outcome, countered = false, counterSlugType = null, counterSlugName = null, counterSimmer = null, impactPoint = null, clashPoint = null, counterAtMs = null, style = false }
 ) {
   broadcastAll({
     type: "combat-shot-resolved",
-    resolved: { id: offer.fxId, outcome, countered, counterSlugType, counterSlugName, impactPoint, clashPoint, counterAtMs, style },
+    resolved: { id: offer.fxId, outcome, countered, counterSlugType, counterSlugName, counterSimmer, impactPoint, clashPoint, counterAtMs, style },
   });
 }
 
@@ -5668,9 +5821,13 @@ async function decideAutoCounter(offer, target, eligible, canDodge) {
     defender: target,
     counters: eligible,
     canDodge,
+    dodgeFallback: true,
     acrobaticsMod: combatantSkillMod(target, "acrobatics"),
     windowMs: offer.windowMs,
-    attackRoll: offer.attackRoll,
+    // The forecast assumes the shot landed. A blast from one that missed can
+    // have any die behind it, so drop that assumption.
+    attackRoll:
+      offer.attackRoll && offer.attackRoll.attackTotal < offer.attackRoll.dc ? { ...offer.attackRoll, dc: -Infinity } : offer.attackRoll,
   });
 }
 
@@ -5688,6 +5845,309 @@ function scheduleAutoReaction(offer, decision) {
       console.error("Auto-counter reaction failed:", err);
     }
   }, decision.delayMs);
+}
+
+// Whether a combatant has a dive left in them right now.
+function canDodgeNow(c) {
+  return Boolean(
+    c &&
+      !c.unconscious &&
+      !c.disabled &&
+      // Snared: rooted in place, so there's nothing to dive with.
+      !(c.status_effects?.snared?.turnsLeft > 0) &&
+      DODGE_AP_COST <= (c.current_ap || 0) &&
+      combatantSkillMod(c, "acrobatics") > 0
+  );
+}
+
+// Who answers for a threatened combatant: a player-controlled one answers their
+// own; an NPC's (no ref_user_id) is handed to the DM to answer on its behalf --
+// unless the DM handed that NPC to a DM Assistant, who answers instead.
+async function reactionRecipients(target) {
+  const assistantId = target.kind === "npc" ? target.controller_user_id ?? null : null;
+  const dmControlled = !target.ref_user_id && !assistantId;
+  const defenderUserId = target.ref_user_id ?? assistantId;
+  const recipients = dmControlled ? await getDungeonMasterIds() : [defenderUserId];
+  return { dmControlled, defenderUserId, recipients };
+}
+
+// The "counter-offered" message behind the defender's prompt. Someone merely
+// caught in a blast gets the same one with no counter slugs and `blast` set.
+function reactionPayload(offer, target, { id, windowMs, spottedEarly, eligible, canDodge, blast = false }) {
+  return {
+    type: "counter-offered",
+    offer: {
+      id,
+      windowMs,
+      // How far into the window the offer already is as it's sent -- the
+      // client counts from here (plus its own time since receipt) so its
+      // bar and its reported reaction time match the server's clock
+      // whatever the network delay.
+      elapsedMs: Math.max(0, Date.now() - offer.firedAt),
+      attackerName: offer.attackerName,
+      slugName: offer.slug.name,
+      slugType: offer.slug.type,
+      // The incoming slug's id -- the prompt shows its transformed art,
+      // already cached client-side from the slug-armed/shot-fx signals.
+      slugId: offer.slug.id ?? null,
+      // Dual shot: the second slug and element, plus the combo they make --
+      // the prompt shows both slugs' art and names the combo.
+      secondaryType: offer.slug.secondary_type ?? null,
+      partnerSlugId: offer.slug.dual?.partnerId ?? null,
+      primarySlugName: offer.slug.dual?.primaryName ?? null,
+      partnerSlugName: offer.slug.dual?.partnerName ?? null,
+      comboName: offer.slug.dual?.comboName ?? null,
+      comboSummary: offer.slug.dual?.comboSummary ?? null,
+      mega: Boolean(offer.slug.mega_morphed),
+      // How much of the shot's fixed windup is still left -- the slug can't
+      // be identified until it's out of the barrel and transformed, so the
+      // prompt holds back until then (the window itself, windowMs, still
+      // runs from launch and isn't extended).
+      revealAfterMs: spottedEarly || offer.noWindup ? 0 : Math.max(0, SHOT_SLOW_PHASE_MS - (Date.now() - offer.firedAt)),
+      // Who's being shot at -- the DM may be fielding counters for several
+      // NPCs at once, so the prompt names the defender.
+      defenderName: target.name,
+      forNpc: !target.ref_user_id,
+      eligibleSlugs: eligible.map((s) => ({
+        id: s.id,
+        name: s.name,
+        type: s.type,
+        clashPower: s.clash_power,
+        clashDefense: s.clash_defense,
+        apCost: s.ap_cost || 0,
+        // Magazine slot the slug sits in (0-based). The counter prompt
+        // shows slot+1 as the hotkey and lists slugs in this order, so it
+        // lines up with the player's own slug panel.
+        magazineSlot: s.magazine_slot,
+      })),
+      // The defender's leftover AP right now -- lets the prompt show what
+      // a counter will cost against what they have.
+      availableAp: target.current_ap || 0,
+      canDodge,
+      dodgeApCost: DODGE_AP_COST,
+      blast,
+    },
+  };
+}
+
+// ---- Diving out of a blast ----------------------------------------------
+// Anyone a blast or cone is about to catch may roll to dive clear, whether the
+// shot was fired at the ground or at someone else. They can't counter it. (The
+// combatant a shot is fired at has the full counter prompt instead.)
+
+// Who a blast going off at `centre`, and a cone opening at `apex`, would catch.
+// Leave either out to skip it. The shooter is never included.
+async function findBlastThreats(offer, { centre = null, apex = null, excludeIds = [] }) {
+  const { slug, encounterId } = offer;
+  const exclude = [offer.attackerCombatantId, ...excludeIds];
+  const threatened = new Map();
+  if (centre && slug.aoe_blast) {
+    for (const c of await findAoeTargets(encounterId, centre, exclude, aoeRadiusMult(slug))) threatened.set(c.id, c);
+  }
+  if (apex && slug.cone_blast) {
+    for (const c of await findConeTargets(encounterId, apex, offer.attackerPos, exclude)) threatened.set(c.id, c);
+  }
+  return [...threatened.values()];
+}
+
+// Readies a dodge-only prompt for each of `victims` who can still dive. Returns
+// the volley to hang on the offer (settleBlastDodges reads it when the shot
+// lands), or null if nobody can. `announce()` sends the prompts, so a caller
+// can put the target's own prompt up first.
+async function openBlastDodges(offer, attacker, victims, attackRoll) {
+  const { slug } = offer;
+  // A heal or an uncounterable gaze is not something to dive from.
+  if (isSupportiveSlug(slug) || slug.uncounterable) return null;
+  const volley = { attackRoll, dodgers: new Set(), commits: [], offerIds: [] };
+  const sends = [];
+  const spotted = [];
+  let longestWindow = 0;
+  for (const victim of victims) {
+    if (!canDodgeNow(victim)) continue;
+    if (slug.random_statuses && areAllies(attacker, victim)) continue; // a friendly brew
+    // Each diver reacts at their own speed, not the target's.
+    const windowMs = Math.round((offer.rawWindowMs ?? offer.windowMs) * reactionWindowFactor(victim.status_effects));
+    const { dmControlled, defenderUserId, recipients } = await reactionRecipients(victim);
+    const id = `${offer.fxId}-dodge-${victim.id}`;
+    const auto =
+      dmControlled && victim.kind === "npc" && victim.data?.autoCounter
+        ? await decideAutoCounter({ ...offer, attackRoll, windowMs }, victim, [], true)
+        : null;
+    if (auto?.action === "none") continue;
+    longestWindow = Math.max(longestWindow, windowMs);
+    volley.offerIds.push(id);
+    pendingCounters.set(id, {
+      kind: "blast-dodge",
+      fxId: id,
+      firedAt: offer.firedAt,
+      windowMs,
+      userId: defenderUserId,
+      dmControlled,
+      combatantId: victim.id,
+      encounterId: offer.encounterId,
+      volley,
+    });
+    if (auto) {
+      sends.push(() =>
+        setTimeout(() => {
+          commitBlastDodge(id).catch((err) => console.error("Auto-dodge failed:", err));
+        }, auto.delayMs)
+      );
+      continue;
+    }
+    const perceptionTotal = rollD20() + combatantSkillMod(victim, "perception");
+    const spottedEarly = perceptionTotal >= PERCEPTION_DC;
+    if (spottedEarly) spotted.push(`${victim.name} spots it the instant it's fired (${perceptionTotal} Perception)!`);
+    sends.push(() => {
+      const payload = reactionPayload(offer, victim, { id, windowMs, spottedEarly, eligible: [], canDodge: true, blast: true });
+      for (const recipientId of recipients) notifyUser(recipientId, payload);
+    });
+  }
+  if (volley.offerIds.length === 0) return null;
+  // Closes once every prompt has had its window, plus the same lag grace a counter gets.
+  volley.closed = new Promise((resolve) => {
+    setTimeout(() => {
+      for (const id of volley.offerIds) pendingCounters.delete(id);
+      resolve();
+    }, Math.max(0, longestWindow + COUNTER_LAG_COMP_MS - (Date.now() - offer.firedAt)));
+  });
+  volley.announce = async () => {
+    for (const send of sends) send();
+    for (const line of spotted) await pushCombatLog(offer.encounterId, line);
+  };
+  return volley;
+}
+
+// A defender chose to dive. The AP is spent now; the roll is made when the
+// shot lands (settleBlastDodges).
+function commitBlastDodge(id) {
+  const pending = pendingCounters.get(id);
+  if (!pending) return Promise.resolve(null);
+  pendingCounters.delete(id);
+  const work = (async () => {
+    const defender = await getCombatant(pending.combatantId);
+    if (!canDodgeNow(defender)) return { pending: false };
+    pending.volley.dodgers.add(defender.id);
+    await updateCombatant(defender.id, { current_ap: (defender.current_ap || 0) - DODGE_AP_COST });
+    await broadcastEncounter(pending.encounterId);
+    return { pending: false };
+  })();
+  pending.volley.commits.push(work);
+  return work;
+}
+
+// The shot has arrived: roll every committed dive against its attack roll and
+// move whoever beats it, so the blast resolved next finds them where they ended
+// up. Call this before dealing any splash. `centre` is where the blast goes off;
+// `detonates: false` is a shot stopped before it could. Returns the log lines
+// and who is now clear of the cone.
+async function settleBlastDodges(offer, { centre, detonates = true }) {
+  const result = { fragments: [], clearOfCone: [] };
+  const { volley, slug, encounterId } = offer;
+  if (!volley) return result;
+  await volley.closed;
+  await Promise.allSettled(volley.commits);
+  if (volley.dodgers.size === 0) return result;
+  const attacker = await getCombatant(offer.attackerCombatantId);
+  const encRow = (await pool.query("SELECT walls, map_width, map_height FROM encounters WHERE id = $1", [encounterId])).rows[0];
+  const walls = withMapEdges(encRow?.walls, encRow?.map_width, encRow?.map_height);
+  const radius = slug.aoe_blast ? AOE_RADIUS * aoeRadiusMult(slug) : 0;
+  const { attackTotal } = volley.attackRoll;
+
+  for (const id of volley.dodgers) {
+    const c = await getCombatant(id);
+    if (!c) continue;
+    if (!detonates) {
+      result.fragments.push(`${c.name} dived, but the blast never went off.`);
+      continue;
+    }
+    const acrobaticsMod = combatantSkillMod(c, "acrobatics");
+    const dodgeTotal = rollD20() + acrobaticsMod;
+    const dodged = dodgeTotal > attackTotal;
+    await recordCombatEvent(encounterId, "dodge", {
+      actor: c,
+      target: attacker,
+      success: dodged,
+      dodgeTotal,
+      attackTotal,
+      ap: DODGE_AP_COST,
+    });
+    if (!dodged) {
+      result.fragments.push(`${c.name} dives but isn't fast enough (${dodgeTotal} vs ${attackTotal}).`);
+      continue;
+    }
+    const pos = { x: c.x, y: c.y };
+    const inBlast = radius > 0 && distance(centre, pos) <= radius;
+    const stepped = inBlast
+      ? blastEscapePoint(centre, pos, radius, dodgeSidestepDistance(acrobaticsMod), offer.attackerPos, walls)
+      : sidestepTarget(offer.attackerPos, pos, walls, dodgeSidestepDistance(acrobaticsMod)).point;
+    const dest = clampToMapBounds(stepped, encRow?.map_width ?? 1600, encRow?.map_height ?? 900);
+    await updateCombatant(c.id, { x: dest.x, y: dest.y });
+    result.clearOfCone.push(c.id);
+    const stillCaught = inBlast && distance(centre, dest) <= radius;
+    result.fragments.push(
+      stillCaught
+        ? `${c.name} dives (${dodgeTotal} vs ${attackTotal}) but is pinned inside the blast.`
+        : `${c.name} dives clear (${dodgeTotal} dodge vs ${attackTotal} attack)!`
+    );
+    if (c.kind === "character" && c.ref_user_id) await grantFame(c.ref_user_id, DODGE_FAME_BONUS);
+  }
+  return result;
+}
+
+// ---- Free aim: a shot at open ground --------------------------------------
+// Nobody is the target, so there is nothing to clash with. The shot rolls
+// against the same flat DC as the other shots at a spot; a blast or a cone then
+// catches whoever is in reach, and each of them may roll to dive clear first.
+async function launchGroundShot(offer) {
+  const attacker = await getCombatant(offer.attackerCombatantId);
+  const wallsRow = (await pool.query("SELECT walls FROM encounters WHERE id = $1", [offer.encounterId])).rows[0];
+  const attackRoll = await resolveAttackRoll(offer, attacker, { ...offer.impactPoint, data: { dexMod: ENV_ACTION_DC - 10 } });
+  const hit = attackRoll.attackTotal >= attackRoll.dc;
+  const landing = hit ? offer.impactPoint : missDeflection(offer.attackerPos, offer.impactPoint, wallsRow?.walls || []);
+
+  broadcastShotFx({ ...offer, impactPoint: landing, outcome: hit ? null : "miss", preMissed: !hit, expectHit: hit });
+  broadcastShotResolved(offer, { outcome: hit ? "hit" : "miss", impactPoint: landing });
+
+  const threats = await findBlastThreats(offer, { centre: landing, apex: landing });
+  const volley = await openBlastDodges(offer, attacker, threats, attackRoll);
+  await broadcastEncounter(offer.encounterId);
+  await volley?.announce();
+
+  scheduleAfterFlight(offer.firedAt, offer.windowMs, () => resolveGroundShot({ ...offer, volley }, { landing, hit }));
+}
+
+async function resolveGroundShot(offer, { landing, hit }) {
+  const dives = await settleBlastDodges(offer, { centre: landing });
+  const attacker = await getCombatant(offer.attackerCombatantId);
+  if (!attacker) return;
+  const { slug, encounterId } = offer;
+  const fragments = [
+    `${attacker.name}'s ${slug.name} ${hit ? "strikes the ground" : "goes wide and strikes the ground"}${slug.aoe_blast ? " and detonates" : ""}.`,
+    ...dives.fragments,
+  ];
+
+  if (slug.aoe_blast) {
+    const caught = await findAoeTargets(encounterId, landing, [attacker.id], aoeRadiusMult(slug));
+    if (caught.length === 0) fragments.push("The blast catches no one.");
+    for (const other of caught) {
+      const splashLog = await dealHit(encounterId, attacker.id, other.id, slug, {
+        windowMs: offer.windowMs,
+        firedAt: offer.firedAt,
+        isSplash: true,
+        shoveFrom: landing,
+      });
+      fragments.push(`The blast catches ${other.name}: ${splashLog}`);
+    }
+  }
+  if (slug.cone_blast) {
+    const coneLog = await applyConeSpikes(encounterId, attacker, landing, offer.attackerPos, slug, dives.clearOfCone);
+    if (coneLog) fragments.push(coneLog.trim());
+  }
+
+  await applyShotTerrain(offer, landing);
+  await pushCombatLog(encounterId, fragments.join(" "));
+  await broadcastEncounter(encounterId);
 }
 
 async function launchAndOfferCounter(offer) {
@@ -5708,7 +6168,12 @@ async function launchAndOfferCounter(offer) {
       // The launch itself already carries the miss: deflected impact point,
       // outcome "miss", preMissed so the client skips its late-reveal veer.
       broadcastShotFx({ ...missedOffer, impactPoint: missPoint, outcome: "miss", preMissed: true });
-      await resolveNormalHit(missedOffer);
+      // A missed blast still goes off where it lands, so whoever is there (the
+      // target included, who gets no counter for a miss) may dive.
+      const threats = await findBlastThreats(missedOffer, { centre: missPoint });
+      const volley = await openBlastDodges(missedOffer, shooter, threats, attackRoll);
+      await volley?.announce();
+      await resolveNormalHit({ ...missedOffer, volley });
       return { pending: false };
     }
     offer = { ...offer, attackRoll };
@@ -5738,25 +6203,28 @@ async function launchAndOfferCounter(offer) {
   // flat Dodge cost) still gets a reaction window -- just without any slug
   // option in it. Re-validated for real in resolveDodgeAttempt; this copy is
   // only for whether to open the window and what to tell the client.
-  const canDodge =
-    reactionEligible &&
-    !target.unconscious &&
-    !target.disabled &&
-    !(target.status_effects?.snared?.turnsLeft > 0) &&
-    DODGE_AP_COST <= (target.current_ap || 0) &&
-    combatantSkillMod(target, "acrobatics") > 0;
+  const canDodge = reactionEligible && canDodgeNow(target);
+  // A blast or cone aimed at someone also threatens whoever is beside them. (A
+  // shot that merely pops a decoy or hits a summon never goes off.)
+  if (target && !["decoy", "plant", "ghost"].includes(target.kind) && (offer.slug.aoe_blast || offer.slug.cone_blast)) {
+    const attacker = shooter ?? (await getCombatant(offer.attackerCombatantId));
+    const threats = await findBlastThreats(offer, {
+      centre: blastCentre(offer, target),
+      apex: { x: target.x, y: target.y },
+      excludeIds: [target.id],
+    });
+    if (attacker && threats.length > 0) {
+      // A self-shot hasn't rolled yet, and the dives need something to beat.
+      if (!offer.attackRoll) offer = { ...offer, attackRoll: await resolveAttackRoll(offer, attacker, target) };
+      offer = { ...offer, volley: await openBlastDodges(offer, attacker, threats, offer.attackRoll) };
+    }
+  }
   if (target && (eligible.length > 0 || canDodge)) {
     // Perception: d20 + mod meeting PERCEPTION_DC and the target clocks the shot
     // the moment it's fired, so the prompt doesn't wait out the windup.
     const perceptionTotal = rollD20() + combatantSkillMod(target, "perception");
     const spottedEarly = perceptionTotal >= PERCEPTION_DC;
-    // A player-controlled target answers their own counter; an NPC's (no
-    // ref_user_id) is handed to the DM to answer on its behalf.
-    // ...unless the DM handed that NPC to a DM Assistant, who answers instead.
-    const assistantId = target.kind === "npc" ? target.controller_user_id ?? null : null;
-    const dmControlled = !target.ref_user_id && !assistantId;
-    const defenderUserId = target.ref_user_id ?? assistantId;
-    const recipients = dmControlled ? await getDungeonMasterIds() : [defenderUserId];
+    const { dmControlled, defenderUserId, recipients } = await reactionRecipients(target);
 
     // Auto-counter: the DM has handed this NPC/grunt's reaction to the server.
     // The forecast either picks a counter/dodge (answered below after a
@@ -5764,6 +6232,7 @@ async function launchAndOfferCounter(offer) {
     // which case the shot just resolves as a plain hit.
     const auto = dmControlled && target.kind === "npc" && target.data?.autoCounter ? await decideAutoCounter(offer, target, eligible, canDodge) : null;
     if (auto?.action === "none") {
+      await offer.volley?.announce();
       await resolveNormalHit(offer);
       return { pending: false };
     }
@@ -5779,61 +6248,10 @@ async function launchAndOfferCounter(offer) {
       timeoutHandle,
     });
 
-    const counterPayload = {
-      type: "counter-offered",
-      offer: {
-        id: offer.fxId,
-        windowMs: offer.windowMs,
-        // How far into the window the offer already is as it's sent -- the
-        // client counts from here (plus its own time since receipt) so its
-        // bar and its reported reaction time match the server's clock
-        // whatever the network delay.
-        elapsedMs: Math.max(0, Date.now() - offer.firedAt),
-        attackerName: offer.attackerName,
-        slugName: offer.slug.name,
-        slugType: offer.slug.type,
-        // The incoming slug's id -- the prompt shows its transformed art,
-        // already cached client-side from the slug-armed/shot-fx signals.
-        slugId: offer.slug.id ?? null,
-        // Dual shot: the second slug and element, plus the combo they make --
-        // the prompt shows both slugs' art and names the combo.
-        secondaryType: offer.slug.secondary_type ?? null,
-        partnerSlugId: offer.slug.dual?.partnerId ?? null,
-        primarySlugName: offer.slug.dual?.primaryName ?? null,
-        partnerSlugName: offer.slug.dual?.partnerName ?? null,
-        comboName: offer.slug.dual?.comboName ?? null,
-        comboSummary: offer.slug.dual?.comboSummary ?? null,
-        mega: Boolean(offer.slug.mega_morphed),
-        // How much of the shot's fixed windup is still left -- the slug can't
-        // be identified until it's out of the barrel and transformed, so the
-        // prompt holds back until then (the window itself, windowMs, still
-        // runs from launch and isn't extended).
-        revealAfterMs: spottedEarly || offer.noWindup ? 0 : Math.max(0, SHOT_SLOW_PHASE_MS - (Date.now() - offer.firedAt)),
-        // Who's being shot at -- the DM may be fielding counters for several
-        // NPCs at once, so the prompt names the defender.
-        defenderName: offer.targetName,
-        forNpc: !target.ref_user_id,
-        eligibleSlugs: eligible.map((s) => ({
-          id: s.id,
-          name: s.name,
-          type: s.type,
-          clashPower: s.clash_power,
-          clashDefense: s.clash_defense,
-          apCost: s.ap_cost || 0,
-          // Magazine slot the slug sits in (0-based). The counter prompt
-          // shows slot+1 as the hotkey and lists slugs in this order, so it
-          // lines up with the player's own slug panel.
-          magazineSlot: s.magazine_slot,
-        })),
-        // The defender's leftover AP right now -- lets the prompt show what
-        // a counter will cost against what they have.
-        availableAp: target.current_ap || 0,
-        canDodge,
-        dodgeApCost: DODGE_AP_COST,
-      },
-    };
+    const counterPayload = reactionPayload(offer, target, { id: offer.fxId, windowMs: offer.windowMs, spottedEarly, eligible, canDodge });
     if (auto) scheduleAutoReaction(offer, auto);
     else for (const recipientId of recipients) notifyUser(recipientId, counterPayload);
+    await offer.volley?.announce();
 
     await broadcastEncounter(offer.encounterId);
     await pushCombatLog(offer.encounterId, `${offer.attackerName} fires ${offer.slug.name} at ${offer.targetName}...`);
@@ -5842,6 +6260,7 @@ async function launchAndOfferCounter(offer) {
     }
     return { pending: true };
   }
+  await offer.volley?.announce();
   await resolveNormalHit(offer);
   return { pending: false };
 }
@@ -5924,6 +6343,7 @@ async function fireSecondaryShot({ encounterId, attackerId, attackerName, origin
     targetPos,
     impactPoint,
     windowMs,
+    rawWindowMs,
     windupFraction: 0,
     noWindup: true,
     // Flags this as a bounce (suppresses terrain marks + the chain arc on
@@ -6071,9 +6491,15 @@ async function resolveAttackRoll(offer, attacker, target) {
   return { attackTotal, dc, roll };
 }
 
+// Where a shot that connects with `target` goes off (matches dealHit's default).
+const blastCentre = (offer, target) => (offer.aimed ? offer.impactPoint : { x: target.x, y: target.y });
+
+// dealHit options for a shot deliberately aimed off its target's centre.
+const aimedHit = (offer) => (offer.aimed ? { blastPoint: offer.impactPoint, shoveFrom: offer.impactPoint } : {});
+
 // The hit branch's consequences -- shared by resolveNormalHit and a failed
 // Dodge that still lands as an ordinary hit. Returns dealHit's own log string.
-async function applyHitEffects(offer, attacker, target) {
+async function applyHitEffects(offer, attacker, target, coneExcluded = []) {
   const hitLog = await dealHit(offer.encounterId, attacker.id, target.id, offer.slug, {
     windowMs: offer.windowMs,
     firedAt: offer.firedAt,
@@ -6087,6 +6513,8 @@ async function applyHitEffects(offer, attacker, target) {
     isRicochetLeg: offer.isRicochetLeg,
     mindScrambleEffect: offer.effectChoice,
     frictionEffect: offer.effectChoice,
+    coneExcluded,
+    ...aimedHit(offer),
   });
   // B's counter didn't actually stop the shot (it still connected) --
   // Speedstinger's ricochet continues on to a second target exactly like
@@ -6130,7 +6558,7 @@ async function applyGlancingEffects(offer, attacker, target, missPoint) {
     if (caught.length > 0) {
       let aoeFragment = "It still detonates!";
       for (const other of caught) {
-        const splashLog = await dealHit(offer.encounterId, attacker.id, other.id, offer.slug, { isSplash: true });
+        const splashLog = await dealHit(offer.encounterId, attacker.id, other.id, offer.slug, { isSplash: true, shoveFrom: missPoint });
         aoeFragment += ` The blast catches ${other.name}: ${splashLog}`;
       }
       fragments.push(aoeFragment);
@@ -6205,14 +6633,18 @@ async function resolveNormalHit(offer) {
   scheduleAfterFlight(offer.firedAt, offer.windowMs, async () => {
     let log;
     if (hit) {
+      const dives = await settleBlastDodges(offer, { centre: blastCentre(offer, target) });
       if (styleTotal != null) await applyStyleBonus(attacker, styleTotal);
-      const hitLog = await applyHitEffects(offer, attacker, target);
-      log = isSelfShot
-        ? `${attacker.name} fires ${offer.slug.name} at themselves. ${hitLog}`
-        : `${attacker.name}'s ${offer.slug.name} hits ${target.name} (${attackTotal} vs DC ${dc})! ${hitLog}`;
+      const hitLog = await applyHitEffects(offer, attacker, target, dives.clearOfCone);
+      const opening = isSelfShot
+        ? `${attacker.name} fires ${offer.slug.name} at themselves.`
+        : `${attacker.name}'s ${offer.slug.name} hits ${target.name} (${attackTotal} vs DC ${dc})!`;
+      log = [opening, ...dives.fragments, hitLog].join(" ");
     } else {
+      // Only the blast goes off on a miss; a cone never forms.
+      const dives = await settleBlastDodges(offer, { centre: deflected, detonates: Boolean(offer.slug.aoe_blast) });
       const fragments = await applyGlancingEffects(offer, attacker, target, deflected);
-      log = [`${attacker.name}'s ${offer.slug.name} misses ${target.name} (${attackTotal} vs DC ${dc}).`, ...fragments].join(" ");
+      log = [`${attacker.name}'s ${offer.slug.name} misses ${target.name} (${attackTotal} vs DC ${dc}).`, ...dives.fragments, ...fragments].join(" ");
     }
     // Any terrain this slug leaves (ice/damage patch, fire trail, star wall,
     // pods, zones) lands where the bolt actually came to rest: dead on the
@@ -6314,20 +6746,27 @@ async function resolveDodgeAttempt(id) {
       // re-queries live x/y) -- this is what lets a blast still catch a
       // dodger who's still within AOE_RADIUS of the real impact point.
       await updateCombatant(defender.id, { x: dest.x, y: dest.y });
+      const dives = await settleBlastDodges(offer, { centre: offer.impactPoint, detonates: Boolean(offer.slug.aoe_blast) });
       const fragments = await applyGlancingEffects(offer, attacker, defender, offer.impactPoint);
-      log = [`${defender.name} dives clear (${dodgeTotal} dodge vs ${attackTotal} attack)!`, ...fragments].join(" ");
+      log = [`${defender.name} dives clear (${dodgeTotal} dodge vs ${attackTotal} attack)!`, ...dives.fragments, ...fragments].join(" ");
       if (defender.kind === "character" && defender.ref_user_id) {
         await grantFame(defender.ref_user_id, DODGE_FAME_BONUS);
       }
     } else if (hit) {
       if (styleTotal != null) await applyStyleBonus(attacker, styleTotal);
-      const hitLog = await applyHitEffects(offer, attacker, defender);
-      log = `${defender.name} tries to dodge but isn't fast enough (${dodgeTotal} vs ${attackTotal})! ${offer.attackerName}'s ${offer.slug.name} connects! ${hitLog}`;
+      const dives = await settleBlastDodges(offer, { centre: blastCentre(offer, defender) });
+      const hitLog = await applyHitEffects(offer, attacker, defender, dives.clearOfCone);
+      log = [
+        `${defender.name} tries to dodge but isn't fast enough (${dodgeTotal} vs ${attackTotal})! ${offer.attackerName}'s ${offer.slug.name} connects!`,
+        ...dives.fragments,
+        hitLog,
+      ].join(" ");
     } else {
       // The dodge failed, but the shot missed on its own anyway -- ordinary
       // miss handling, no Fame, no movement (nothing to reward or dodge).
+      const dives = await settleBlastDodges(offer, { centre: deflected, detonates: Boolean(offer.slug.aoe_blast) });
       const fragments = await applyGlancingEffects(offer, attacker, defender, deflected);
-      log = [`${offer.attackerName}'s ${offer.slug.name} misses ${defender.name} anyway (${attackTotal} vs DC ${dc}).`, ...fragments].join(
+      log = [`${offer.attackerName}'s ${offer.slug.name} misses ${defender.name} anyway (${attackTotal} vs DC ${dc}).`, ...dives.fragments, ...fragments].join(
         " "
       );
     }
@@ -6349,7 +6788,7 @@ async function resolveCounterOffer(id, chosenSlugId, reactedAt = Date.now()) {
   clearTimeout(offer.timeoutHandle);
   pendingCounters.delete(id);
 
-  const counterSlugRow = chosenSlugId ? offer.eligibleSlugRows.find((s) => s.id === chosenSlugId) : null;
+  let counterSlugRow = chosenSlugId ? offer.eligibleSlugRows.find((s) => s.id === chosenSlugId) : null;
 
   // Re-check the defender's AP against a fresh row -- eligibleSlugRows was
   // snapshotted when the offer went out, and an earlier counter this same
@@ -6381,6 +6820,15 @@ async function resolveCounterOffer(id, chosenSlugId, reactedAt = Date.now()) {
   await updateCombatant(defender.id, { current_ap: (defender.current_ap || 0) - (counterSlugRow.ap_cost || 0) });
   await spendEnergyPip(counterSlugRow.id);
   await recordSlugShots(defender, [counterSlugRow.id]);
+  // Simmer: countering spends the Heat too. Re-read it, since an earlier counter
+  // may have spent it after this offer went out.
+  if (counterSlugRow.simmer) {
+    counterSlugRow = applyHeatToSlug(counterSlugRow, defender.status_effects);
+    if (counterSlugRow.heat_spent > 0) {
+      await updateCombatant(defender.id, { status_effects: JSON.stringify(withSimmerHeat(defender.status_effects, counterSlugRow.id, 0)) });
+      await pushCombatLog(offer.encounterId, simmerReleaseLog(defender.name, counterSlugRow));
+    }
+  }
   await broadcastEncounter(offer.encounterId);
   // Emberblade: power and defense triple specifically while it's the slug on
   // either side of a clash (not on an ordinary uncountered hit) -- applies
@@ -6482,6 +6930,8 @@ async function resolveCounterOffer(id, chosenSlugId, reactedAt = Date.now()) {
     countered: true,
     counterSlugType: counterSlugRow.type,
     counterSlugName: counterSlugRow.name,
+    // Heat the counter spent (0-5), so its bolt is drawn to match; null for any other slug.
+    counterSimmer: counterSlugRow.simmer ? counterSlugRow.heat_spent ?? 0 : null,
     outcome,
     clashPoint,
     counterAtMs,
@@ -6489,6 +6939,11 @@ async function resolveCounterOffer(id, chosenSlugId, reactedAt = Date.now()) {
 
   scheduleAfterFlight(offer.firedAt, offer.windowMs, async () => {
     let log;
+    // A blast only goes off if the shot smashed through to its target.
+    const dives = await settleBlastDodges(offer, {
+      centre: blastCentre(offer, defender),
+      detonates: outcome === "attacker-wins",
+    });
     if (outcome === "double-break") {
       for (const id of shotSlugIds(offer.slug)) await ejectSlug(id);
       await ejectSlug(counterSlugRow.id);
@@ -6520,6 +6975,8 @@ async function resolveCounterOffer(id, chosenSlugId, reactedAt = Date.now()) {
         mindScrambleEffect: offer.effectChoice,
         frictionEffect: offer.effectChoice,
         countered: true,
+        coneExcluded: dives.clearOfCone,
+        ...aimedHit(offer),
       });
       log = counterNeverWoundUp
         ? `${offer.targetName}'s ${counterSlugRow.name} never gets up to speed before ${offer.attackerName}'s ${offer.slug.name} smashes through! ${hitLog}`
@@ -6564,6 +7021,8 @@ async function resolveCounterOffer(id, chosenSlugId, reactedAt = Date.now()) {
         shooterName: offer.targetName,
       });
     }
+
+    if (dives.fragments.length > 0) log += ` ${dives.fragments.join(" ")}`;
 
     const counterApCost = counterSlugRow.ap_cost || 0;
     if (counterApCost > 0) {
@@ -6716,6 +7175,8 @@ async function resolveShooterSlugAndBlaster(attacker, req, { slugId, npcSlug, np
       time_skip: Boolean(npcSlug?.timeSkip),
       lightning_strike: Boolean(npcSlug?.lightningStrike),
       dagger_throw: Boolean(npcSlug?.daggerThrow),
+      fracture: Boolean(npcSlug?.fracture),
+      simmer: Boolean(npcSlug?.simmer),
       energy_pips: [true],
       user_id: null,
     };
@@ -7071,10 +7532,19 @@ router.post("/actions/shoot", async (req, res) => {
       return res.status(400).json({ error: "This combatant's blaster is disabled and can't be fired." });
     }
 
+    // An Attack is aimed at a combatant, at a map point (free aim), or both: the
+    // point on or beside that combatant the shooter picked.
     let target = null;
+    let aimPoint = null;
     if (actionType === "attack") {
-      target = await getCombatant(targetId);
-      if (!target || isBurrowed(target)) return res.status(404).json({ error: "Target not found." });
+      const aim = req.body?.aimPoint;
+      if (aim && Number.isFinite(aim.x) && Number.isFinite(aim.y)) aimPoint = { x: aim.x, y: aim.y };
+      if (targetId != null || !aimPoint) {
+        target = await getCombatant(targetId);
+        if (!target || target.encounter_id !== attacker.encounter_id || isBurrowed(target)) {
+          return res.status(404).json({ error: "Target not found." });
+        }
+      }
     } else if (!targetPoint || !Number.isFinite(targetPoint.x) || !Number.isFinite(targetPoint.y)) {
       return res.status(400).json({ error: "A target location is required." });
     }
@@ -7135,7 +7605,43 @@ router.post("/actions/shoot", async (req, res) => {
     // shot that grants it has actually launched, so that shot never doubles
     // itself.
     const surged = Boolean(attacker.status_effects?.powerSurge);
-    const slug = surged ? applyPowerSurgeToSlug(megaSlug) : megaSlug;
+    const surgedSlug = surged ? applyPowerSurgeToSlug(megaSlug) : megaSlug;
+    // Free aim: work out who the point clips. `aimed` marks a shot that landed off
+    // its target's centre; without it everything below behaves as a plain shot at
+    // them. No target at all is a shot at open ground.
+    let aimed = false;
+    if (aimPoint) {
+      const mapWidth = encounterRow.map_width;
+      aimPoint = clampToMapBounds(aimPoint, mapWidth ?? 1600, encounterRow.map_height ?? 900);
+      const reach = {
+        mapWidth,
+        blast: Boolean(applyHeatToSlug(surgedSlug, attacker.status_effects).aoe_blast),
+        walls: encounterRow.walls,
+        phases: slugHasTrait(surgedSlug, "phase"),
+      };
+      if (!target) {
+        const { rows } = await pool.query(
+          "SELECT * FROM combatants WHERE encounter_id = $1 AND id != $2 AND unconscious = false AND disabled = false",
+          [attacker.encounter_id, attacker.id]
+        );
+        const clippable = rows.filter((c) => !isBurrowed(c) && (c.current_grit !== null || c.current_structure !== null));
+        target = pickAimTarget(aimPoint, clippable, reach);
+        aimed = Boolean(target) && isOffCentre(aimPoint, target, mapWidth);
+      } else if (target.id !== attacker.id) {
+        aimed = Boolean(pickAimTarget(aimPoint, [target], reach)) && isOffCentre(aimPoint, target, mapWidth);
+      }
+    }
+    const groundShot = actionType === "attack" && !target;
+
+    // Fracture stacks go on last, so nothing above multiplies them. Vitrel's own
+    // shot at an enemy spends them instead.
+    const fractureHeld = fractureStacksOf(attacker.status_effects);
+    const unloading = Boolean(surgedSlug.fracture) && Boolean(target) && target.id !== attacker.id && !areAllies(attacker, target);
+    const fractureSelf = Boolean(surgedSlug.fracture) && Boolean(target) && target.id === attacker.id;
+    if (fractureSelf && fractureHeld >= FRACTURE_MAX_STACKS) {
+      return res.status(400).json({ error: `Already at ${FRACTURE_MAX_STACKS} Fracture stacks -- there's nothing left to crack.` });
+    }
+    const slug = applyHeatToSlug(applyFractureToSlug(surgedSlug, fractureHeld, { unload: unloading }), attacker.status_effects);
     // Gatling fires everything for 2 less AP (floored at 1). Every AP check
     // and spend below this point uses shotApCost, not the slug's raw ap_cost.
     const shotApCost = gatlingShotApCost(blaster, slug.ap_cost);
@@ -7180,7 +7686,28 @@ router.post("/actions/shoot", async (req, res) => {
     // Every slug that flies -- both halves of a dual shot -- burns its pips
     // and starts its own return-to-hand cooldown.
     for (const id of shotSlugIds(slug)) {
-      if (id != null) await spendEnergyPip(id, megaMorph ? MEGA_MORPH_PIP_COST : 1);
+      if (id != null) {
+        await spendEnergyPip(id, megaMorph ? MEGA_MORPH_PIP_COST : 1, fractureSelf ? { maxReturnTurns: FRACTURE_SELF_RETURN_TURNS } : {});
+      }
+    }
+    // Spent the moment the shot is fired, whatever becomes of it. The local row
+    // is updated too, so a later status write here can't bring the stacks back.
+    if (unloading && fractureHeld > 0) {
+      const spent = { ...(attacker.status_effects || {}) };
+      delete spent.fracture;
+      await updateCombatant(attacker.id, { status_effects: JSON.stringify(spent) });
+      attacker.status_effects = spent;
+      await pushCombatLog(
+        attacker.encounter_id,
+        `${attacker.name}'s ${slug.name} spends ${fractureHeld} Fracture stack${fractureHeld === 1 ? "" : "s"} -- ${slug.clash_power} power!`
+      );
+    }
+    // Simmer: the Heat leaves with the shot, whatever becomes of it.
+    if (slug.simmer && slug.heat_spent > 0) {
+      const cooled = withSimmerHeat(attacker.status_effects, slug.id, 0);
+      await updateCombatant(attacker.id, { status_effects: JSON.stringify(cooled) });
+      attacker.status_effects = cooled;
+      await pushCombatLog(attacker.encounter_id, simmerReleaseLog(attacker.name, slug));
     }
     // One trigger pull, one dose of wear -- a dual shot still fires one weapon.
     if (attacker.kind === "character") await wearBlaster(blaster);
@@ -7198,7 +7725,8 @@ router.post("/actions/shoot", async (req, res) => {
     await recordCombatEvent(attacker.encounter_id, "shot", {
       actor: attacker,
       target,
-      action: actionType,
+      // A shot at open ground counts as a utility shot, not a missed attack.
+      action: groundShot ? "ground" : actionType,
       slug: slug.name,
       slugType: slug.type,
       ap: shotApCost,
@@ -7232,7 +7760,7 @@ router.post("/actions/shoot", async (req, res) => {
           status_effects: JSON.stringify({ ...(attacker.status_effects || {}), jammed: false }),
         });
       }
-      if (actionType === "attack") await recordShotResult(attacker.encounter_id, attacker, target, "jam", slug);
+      if (target) await recordShotResult(attacker.encounter_id, attacker, target, "jam", slug);
       broadcastShotFx({
         fxId,
         attackerCombatantId: attacker.id,
@@ -7286,7 +7814,9 @@ router.post("/actions/shoot", async (req, res) => {
 
     // ---- Attack a Slinger: the original targeted-shot flow -------------
 
-    const targetPos = { x: target.x, y: target.y };
+    const targetPos = target ? { x: target.x, y: target.y } : aimPoint;
+    // Where the shooter pointed the slug.
+    const aimedAt = aimed || groundShot ? aimPoint : targetPos;
     // tb.range already has RANGE_SCALE baked in (combatRules.js) -- don't
     // scale it again here, and blaster.range is intentionally left at its
     // raw stored value (see itemRules.js) rather than migrated. The
@@ -7299,7 +7829,7 @@ router.post("/actions/shoot", async (req, res) => {
     // weapon's own range still crosses at that same fixed speed, just
     // taking proportionally longer.
     const combinedRange = blaster.range + tb.range;
-    const dist = distance(attackerPos, targetPos);
+    const dist = distance(attackerPos, aimedAt);
     // Sums any equipped mods' speed_bonus onto the weapon's own base speed
     // (see blasterEffectiveSpeed) -- computed once and reused for every
     // speed-driven check below so they all agree on the same number.
@@ -7309,7 +7839,7 @@ router.post("/actions/shoot", async (req, res) => {
     // it must never be gated on how long the flight would otherwise take.
     // Without this, every self-target shot has dist === 0, which always
     // trips shotTooClose below and fails outright, no matter the weapon.
-    const isSelfShot = target.id === attacker.id;
+    const isSelfShot = target?.id === attacker.id;
 
     // Point-blank failure: at this weapon's own effective speed (see
     // shotFlightMs), the target is close enough that the shot would have to
@@ -7318,11 +7848,11 @@ router.post("/actions/shoot", async (req, res) => {
     // shot just fails outright instead, exactly like a jam (no launch, no
     // counter offered). Being too close is bad.
     if (!isSelfShot && shotTooClose(dist, speed, slug)) {
-      await recordShotResult(attacker.encounter_id, attacker, target, "too_close", slug);
+      if (target) await recordShotResult(attacker.encounter_id, attacker, target, "too_close", slug);
       broadcastShotFx({
         fxId,
         attackerCombatantId: attacker.id,
-        targetCombatantId: target.id,
+        targetCombatantId: target?.id ?? null,
         attackerPos,
         targetPos: attackerPos,
         impactPoint: attackerPos,
@@ -7345,7 +7875,7 @@ router.post("/actions/shoot", async (req, res) => {
     // longer something an Attack does in passing -- see the dedicated Break
     // Wall action above; a wall always fully blocks an Attack now, Dark's
     // phase trait aside.
-    const wallHit = firstWallHit(attackerPos, targetPos, encounterRow.walls);
+    const wallHit = firstWallHit(attackerPos, aimedAt, encounterRow.walls);
     // Bladier: the one slug whose Attack punches straight through the first
     // wall in its path instead of being stopped by it (or needing the
     // separate Break Wall action) -- see the scheduled break below.
@@ -7355,7 +7885,7 @@ router.post("/actions/shoot", async (req, res) => {
     const wallDist = wallBlocks ? wallHit.hit.t * dist : Infinity;
     const stopDist = Math.min(combinedRange, wallDist);
     const reaches = dist <= stopDist;
-    const impactPoint = reaches ? targetPos : pointAtDistance(attackerPos, targetPos, stopDist);
+    const impactPoint = reaches ? aimedAt : pointAtDistance(attackerPos, aimedAt, stopDist);
 
     // Driven by the equipped weapon's own explicit speed stat (Zeus's
     // ultra_fast and a Mega Morph bump that speed further still) and how
@@ -7366,22 +7896,24 @@ router.post("/actions/shoot", async (req, res) => {
     // Perplexus's slowedReaction/enhancedReaction modify the *target's* own
     // window regardless of the shooter's own ultra_fast -- see
     // reactionWindowFactor.
-    const windowMs = Math.round(rawWindowMs * reactionWindowFactor(target.status_effects));
+    const windowMs = Math.round(rawWindowMs * reactionWindowFactor(target?.status_effects));
 
     const offer = {
       fxId,
       firedAt,
       encounterId: attacker.encounter_id,
       attackerCombatantId: attacker.id,
-      targetCombatantId: target.id,
+      targetCombatantId: target?.id ?? null,
       attackerName: attacker.name,
-      targetName: target.name,
+      targetName: target?.name ?? null,
       slug,
       blaster,
       attackerPos,
       targetPos,
       impactPoint,
+      aimed,
       windowMs,
+      rawWindowMs,
       windupFraction: shotWindupFraction(dist, speed, slug),
       // Bladier: where its bolt crosses the wall in its path (and that wall's angle), and when along the
       // path it throws its knife (throwT) and the knife lands (landT) -- see daggerThrowPlan. Only a
@@ -7423,7 +7955,7 @@ router.post("/actions/shoot", async (req, res) => {
           if (caught.length > 0) {
             log += " It still detonates!";
             for (const other of caught) {
-              const splashLog = await dealHit(attacker.encounter_id, attacker.id, other.id, slug, { isSplash: true });
+              const splashLog = await dealHit(attacker.encounter_id, attacker.id, other.id, slug, { isSplash: true, shoveFrom: wildPoint });
               log += ` The blast catches ${other.name}: ${splashLog}`;
             }
           }
@@ -7462,7 +7994,7 @@ router.post("/actions/shoot", async (req, res) => {
             if (caught.length > 0) {
               log += " It still detonates!";
               for (const other of caught) {
-                const splashLog = await dealHit(attacker.encounter_id, attacker.id, other.id, slug, { isSplash: true });
+                const splashLog = await dealHit(attacker.encounter_id, attacker.id, other.id, slug, { isSplash: true, shoveFrom: windPoint });
                 log += ` The blast catches ${other.name}: ${splashLog}`;
               }
             }
@@ -7539,12 +8071,19 @@ router.post("/actions/shoot", async (req, res) => {
       broadcastShotFx({ ...fizzleOffer, outcome: null });
       broadcastShotResolved(fizzleOffer, { outcome: "out-of-range", impactPoint });
       scheduleAfterFlight(firedAt, fizzleMs, async () => {
+        const goal = target?.name ?? "its mark";
         await pushCombatLog(attacker.encounter_id, wallBlocks && wallDist < combinedRange
-            ? `${attacker.name}'s ${slug.name} is stopped by a wall before reaching ${target.name}.`
-            : `${attacker.name}'s ${slug.name} is out of range of ${target.name}.`);
+            ? `${attacker.name}'s ${slug.name} is stopped by a wall before reaching ${goal}.`
+            : `${attacker.name}'s ${slug.name} is out of range of ${goal}.`);
         await broadcastEncounter(attacker.encounter_id);
       });
       scheduleShotTerrain(fizzleOffer, impactPoint);
+      const encounter = await broadcastEncounter(attacker.encounter_id);
+      return res.json({ pending: false, encounter });
+    }
+
+    if (groundShot) {
+      await launchGroundShot(offer);
       const encounter = await broadcastEncounter(attacker.encounter_id);
       return res.json({ pending: false, encounter });
     }
@@ -7585,6 +8124,11 @@ router.post("/counters/:id/resolve", async (req, res) => {
     // Clicked after the window really closed (only reachable via the grace
     // period) -- same as never answering.
     const tooLate = reactedAt - offer.firedAt > offer.windowMs;
+    if (offer.kind === "blast-dodge") {
+      if (dodge && !tooLate) return res.json((await commitBlastDodge(id)) || { pending: false });
+      pendingCounters.delete(id);
+      return res.json({ pending: false });
+    }
     const result = tooLate
       ? await resolveCounterOffer(id, null)
       : dodge

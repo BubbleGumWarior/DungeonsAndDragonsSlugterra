@@ -1103,3 +1103,56 @@
   fill: rgba(255, 255, 255, 0.1);
   stroke: #ffd6a0;
 }
+
+/* Vitrel's fracture shot: see-through slivers of glass, their glowing edges and trails,
+   and the white crack lines. --fx-color is the colour of the stack a piece stands for. */
+.shot-fx-glass-shard {
+  fill: color-mix(in srgb, var(--fx-color) 55%, transparent);
+  stroke: #ffffff;
+  stroke-width: 1;
+  stroke-linejoin: round;
+  filter: drop-shadow(0 0 5px var(--fx-color));
+  pointer-events: none;
+}
+
+.shot-fx-glass-line {
+  fill: none;
+  stroke: var(--fx-color);
+  stroke-linecap: round;
+  filter: drop-shadow(0 0 5px var(--fx-color));
+  pointer-events: none;
+}
+
+.shot-fx-glass-crack {
+  fill: none;
+  stroke: #ffffff;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  filter: drop-shadow(0 0 3px #9fe8ff);
+  pointer-events: none;
+}
+
+.combat-token-effect-dot--fracture {
+  fill: #bdeeff;
+}
+
+/* Simmer's Heat shot (see simmerShapes / simmerBurst). */
+.shot-fx-heat-shape {
+  fill: var(--fx-color);
+  filter: drop-shadow(0 0 4px var(--fx-color));
+  pointer-events: none;
+}
+
+.shot-fx-heat-line {
+  fill: none;
+  stroke: var(--fx-color);
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  filter: drop-shadow(0 0 5px var(--fx-color));
+  pointer-events: none;
+}
+
+.combat-token-effect-dot--simmer {
+  fill: #ff9f4d;
+}
+
