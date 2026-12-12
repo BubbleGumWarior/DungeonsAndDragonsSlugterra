@@ -41,7 +41,7 @@ export const STAT_GUIDE = [
     summary: "The stat behind knowledge. It powers the skills that make slug hunts pay off, and the lore the DM calls on when you study the past.",
     hiddenSummary: "Knowledge and know-how, the stat behind research and lore.",
     skills: {
-      nature: "Earns you more slug hunts every time the party rests. Without it, all you'll ever turn up is Floppers.",
+      nature: "Earns you more rest actions, each spent on a slug hunt or on bonding with a slug. Without it, all you'll ever turn up hunting is Floppers.",
       arcana: "Tips a slug hunt toward rarer finds.",
       history: null,
       splicing: null,
@@ -54,7 +54,7 @@ export const STAT_GUIDE = [
     summary: "Instinct and awareness. It's how you read a fight, look after your slugs, and live off the land.",
     hiddenSummary: "Awareness and instinct, for spotting trouble and handling animals.",
     skills: {
-      creatureHandling: "Find wild slugs on a hunt, feed your own better, and earn your slugs' trust faster as you fire them.",
+      creatureHandling: "Find wild slugs on a hunt, feed your own better, earn your slugs' trust faster as you fire them, and get more out of every bonding session.",
       insight: "At the start of a fight, read a foe and learn which slugs they carry. Miss, and you only learn them as they fire.",
       perception: "Spot a shot early enough to answer it, and see through foes who are hiding.",
       medicine: "Patch up a friend in a fight for less of your turn.",

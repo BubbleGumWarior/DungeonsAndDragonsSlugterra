@@ -743,6 +743,7 @@ export async function initSchema() {
     );
     ALTER TABLE slug_hunt_locks ADD COLUMN IF NOT EXISTS attempts INTEGER NOT NULL DEFAULT 1;
     ALTER TABLE slug_hunt_locks ADD COLUMN IF NOT EXISTS found BOOLEAN NOT NULL DEFAULT FALSE;
+    ALTER TABLE slug_hunt_locks ADD COLUMN IF NOT EXISTS finds INTEGER NOT NULL DEFAULT 0;
   `);
 
   // Consecutive slug-hunt misses per player, tracked across rests (unlike
@@ -992,6 +993,24 @@ export async function initSchema() {
     await pool.query(`ALTER TABLE slug_templates ADD COLUMN IF NOT EXISTS ${col} BOOLEAN NOT NULL DEFAULT false;`);
     await pool.query(`ALTER TABLE slugs ADD COLUMN IF NOT EXISTS ${col} BOOLEAN NOT NULL DEFAULT false;`);
   }
+
+  // The Slug Lab (routes/slugLab.js). `mods` records what has been fitted onto
+  // a slug -- the change itself is written to the slug's own columns, so this is
+  // only for counting mod slots and showing where each came from. Components are
+  // what a dismantled slug left behind, held by its owner until fitted.
+  await pool.query(`
+    ALTER TABLE slugs ADD COLUMN IF NOT EXISTS mods JSONB NOT NULL DEFAULT '[]'::jsonb;
+  `);
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS slug_components (
+      id SERIAL PRIMARY KEY,
+      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      kind TEXT NOT NULL,
+      value TEXT NOT NULL,
+      source_name TEXT NOT NULL,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+    );
+  `);
 
   await pool.query(`
     CREATE TABLE IF NOT EXISTS blaster_templates (

@@ -100,6 +100,43 @@
   color: var(--ink);
 }
 
+/* --- Bonding: the other thing a rest action can buy --- */
+.slughunt-bond {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 6px;
+  padding-top: 12px;
+  border-top: 1px solid var(--charcoal-700);
+}
+
+.slughunt-bond label {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--ink-dim);
+}
+
+.slughunt-bond-row {
+  display: flex;
+  gap: 8px;
+}
+
+.slughunt-bond-row select {
+  flex: 1;
+  min-width: 0;
+  background: var(--charcoal-950);
+  border: 1px solid var(--charcoal-600);
+  border-radius: 8px;
+  padding: 8px 10px;
+  color: var(--ink);
+  font: inherit;
+  font-size: 13px;
+}
+
+.slughunt-bond-row select:focus-visible {
+  border-color: var(--gold);
+}
+
 /* --- Area description modal --- */
 .slughunt-modal-backdrop {
   position: fixed;

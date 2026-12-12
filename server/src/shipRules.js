@@ -201,6 +201,17 @@ const COMPARTMENTS = [
     ],
   },
   {
+    key: "slug-lab",
+    name: "Slug Lab",
+    description: "A sealed bench, specimen tubes and a splicing arm. Where a slug can be taken apart and its traits fitted onto another. There is no putting one back together.",
+    buildable: true,
+    tiers: [
+      tier(5, 8, 10, "Dismantling a slug yields 2 components, and a slug can carry 2 mods.", { labSlots: 2 }),
+      tier(5, 7, 13, "Dismantling yields 3 components, and a slug can carry 3 mods.", { labSlots: 3 }),
+      tier(6, 7, 16, "Dismantling yields 4 components, and a slug can carry 4 mods.", { labSlots: 4 }),
+    ],
+  },
+  {
     key: "observatory",
     name: "Observatory",
     description: "A glass blister with long-range scopes for watching worlds, stars and whatever else is out there.",
@@ -293,6 +304,7 @@ export function shipEffects(compartments) {
     wearCutPct: 0,
     storesCapacity: BASE_STORES_CAPACITY,
     surveyTier: 0,
+    labSlots: 0,
   };
   const list = Array.isArray(compartments) ? compartments : [];
   for (const c of list) {
@@ -324,6 +336,7 @@ export function shipEffects(compartments) {
     fx.buildBonus = Math.max(fx.buildBonus, t.build ?? 0);
     fx.wearCutPct = Math.max(fx.wearCutPct, t.wearCut ?? 0);
     fx.surveyTier = Math.max(fx.surveyTier, t.survey ?? 0);
+    fx.labSlots = Math.max(fx.labSlots, t.labSlots ?? 0);
     if (t.storage) fx.storesCapacity = Math.max(fx.storesCapacity, t.storage);
   }
   fx.accelBonusG = Math.round(fx.accelBonusG * 1000) / 1000;

@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useState } from "react";
-import { CompassIcon, QuestionIcon, XIcon, BinocularsIcon } from "@phosphor-icons/react";
+import { CompassIcon, QuestionIcon, XIcon, BinocularsIcon, HandHeartIcon } from "@phosphor-icons/react";
 import { useAuth } from "./AuthContext.jsx";
 import { useLiveState } from "./AccessSocket.jsx";
 import { formatModifier } from "./characterData.js";
 import { oddsByArea } from "./slugHuntOdds.json";
 import { PLANETS } from "./planetData.js";
+import { LOYALTY_TIER_LABELS, LOYALTY_TIER_MAX, slugLabel } from "./slugData.js";
 import useTravel from "./useTravel.js";
 import "./Panel.css";
 import "./SlugHuntPanel.css";
@@ -19,17 +20,21 @@ const AREAS = PLANETS;
 // Assistant -- same table, but the party planet can't be changed here.
 export default function SlugHuntPanel({ isDungeonMaster = false, readOnly = false }) {
   const { token, user } = useAuth();
-  const { slugpediaUpdate, slugHuntArea, slugHuntResolved, slugHuntLock } = useLiveState();
+  const { slugpediaUpdate, slugHuntArea, slugHuntResolved, slugHuntLock, slugUpdate, slugLoyaltyChanged } = useLiveState();
   const [infoOpen, setInfoOpen] = useState(false);
   const areaIndex = Math.min(Math.max(slugHuntArea ?? 0, 0), AREAS.length - 1);
   const area = AREAS[areaIndex];
 
   // "Try Hunt" (players only): d20 + Slug Handling, rolled server-side. A rest
-  // allows as many tries as the hunter's Nature earns, and one find ends the
-  // day's hunting -- `status` is the server's tally, refreshed on the next
-  // Long Rest. On a success the DM is prompted to approve the slug it turns up.
+  // allows as many actions as the hunter's Nature earns, each spent on a hunt or
+  // on bonding with one slug. Every find raises what the next hunt has to beat.
+  // `status` is the server's tally, refreshed on the next Long Rest. On a success
+  // the DM is prompted to approve the slug it turns up.
   const [hunt, setHunt] = useState(null); // { state: 'rolling'|'fail'|'pending'|'found'|'dismissed'|'error', ... }
-  const [status, setStatus] = useState(null); // { locked, found, attemptsLeft, maxAttempts }
+  const [status, setStatus] = useState(null); // { locked, finds, attemptsLeft, maxAttempts, threshold, bondShots }
+  const [mySlugs, setMySlugs] = useState([]);
+  const [bondId, setBondId] = useState("");
+  const [bond, setBond] = useState(null); // { state: 'busy'|'done'|'error', ... }
   const locked = Boolean(status?.locked);
   // Hunting needs solid ground: no tries while the ship is under way.
   const { travel } = useTravel();
@@ -57,6 +62,7 @@ export default function SlugHuntPanel({ isDungeonMaster = false, readOnly = fals
     if (slugHuntLock.all) {
       // A Long Rest: the tally resets, so refetch what this character now gets.
       setHunt(null);
+      setBond(null);
       fetch("/api/slug-hunt/status", { headers: { Authorization: `Bearer ${token}` } })
         .then((res) => res.json())
         .then((data) => typeof data.attemptsLeft === "number" && setStatus(data))
@@ -65,6 +71,43 @@ export default function SlugHuntPanel({ isDungeonMaster = false, readOnly = fals
       setStatus(slugHuntLock.status);
     }
   }, [slugHuntLock, user?.id, token]);
+
+  // The slugs a bonding session can be spent on.
+  useEffect(() => {
+    if (isDungeonMaster || !token) return;
+    let cancelled = false;
+    fetch("/api/slugs/me", { headers: { Authorization: `Bearer ${token}` } })
+      .then((res) => res.json())
+      .then((data) => {
+        if (!cancelled && Array.isArray(data.slugs)) setMySlugs(data.slugs);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [isDungeonMaster, token, slugUpdate, slugLoyaltyChanged]);
+
+  const bondable = mySlugs.filter((s) => s.loyaltyTier < LOYALTY_TIER_MAX);
+  const bondChoice = bondable.find((s) => String(s.id) === bondId) ?? null;
+
+  async function doBond() {
+    if (!bondChoice || bond?.state === "busy") return;
+    setBond({ state: "busy" });
+    try {
+      const res = await fetch("/api/slug-hunt/bond", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ slugId: bondChoice.id }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || "Could not bond with that slug.");
+      setStatus(data.status);
+      setMySlugs((list) => list.map((s) => (s.id === data.slug.id ? data.slug : s)));
+      setBond({ state: "done", name: slugLabel(data.slug), shots: data.shots, rose: data.rose, tierLabel: data.tierLabel });
+    } catch (err) {
+      setBond({ state: "error", message: err.message });
+    }
+  }
 
   useEffect(() => {
     if (!slugHuntResolved || !hunt || hunt.state !== "pending") return;
@@ -107,7 +150,7 @@ export default function SlugHuntPanel({ isDungeonMaster = false, readOnly = fals
           pityBreak: data.pityBreak,
         });
       } else {
-        setHunt({ state: "fail", roll: data.roll, modifier: data.modifier, total: data.total });
+        setHunt({ state: "fail", roll: data.roll, modifier: data.modifier, total: data.total, threshold: data.threshold });
       }
     } catch (err) {
       setHunt({ state: "error", message: err.message });
@@ -241,6 +284,14 @@ export default function SlugHuntPanel({ isDungeonMaster = false, readOnly = fals
 
         {!isDungeonMaster && (
           <div className="slughunt-hunt">
+            {status && (
+              <p className="slughunt-hunt-tally">
+                {locked
+                  ? "You're out of actions — they refresh when the party rests."
+                  : `${status.attemptsLeft} of ${status.maxAttempts} ${status.maxAttempts === 1 ? "action" : "actions"} left this rest, each a hunt or a bonding session. Nature earns more.`}
+              </p>
+            )}
+
             <button
               type="button"
               className="panel-btn slughunt-hunt-btn"
@@ -257,9 +308,7 @@ export default function SlugHuntPanel({ isDungeonMaster = false, readOnly = fals
                 : noWildlife
                 ? "Nothing lives here"
                 : locked
-                ? status?.found
-                  ? "Found a slug today"
-                  : "Out of hunts this rest"
+                ? "Out of actions this rest"
                 : "Try Hunt"}
             </button>
 
@@ -275,21 +324,20 @@ export default function SlugHuntPanel({ isDungeonMaster = false, readOnly = fals
               </p>
             )}
 
-            {status && !cantHunt && (
+            {status && !cantHunt && !locked && (
               <p className="slughunt-hunt-tally">
-                {status.found
-                  ? "A find ends the day's hunting — it refreshes when the party rests."
-                  : locked
-                  ? "You're out of hunts — they refresh when the party rests."
-                  : `${status.attemptsLeft} of ${status.maxAttempts} ${status.maxAttempts === 1 ? "hunt" : "hunts"} left this rest. Nature earns more tries; Arcana favours rarer finds.`}
-                {status.floppersOnly && !status.locked && " Your Nature is too weak to find anything but Floppers."}
+                {status.floppersOnly
+                  ? "Your Nature is too weak to find anything but Floppers. "
+                  : "Arcana favours rarer finds. "}
+                The next hunt needs a total above {status.threshold}
+                {status.finds > 0 ? `, after ${status.finds} ${status.finds === 1 ? "find" : "finds"} this rest.` : "."}
               </p>
             )}
 
             {hunt?.state === "fail" && (
               <p className="slughunt-hunt-result">
-                Rolled <strong>{hunt.total}</strong> ({hunt.roll} {formatModifier(hunt.modifier)} Slug Handling) — nothing
-                turned up this time.
+                Rolled <strong>{hunt.total}</strong> ({hunt.roll} {formatModifier(hunt.modifier)} Slug Handling), needing
+                over {hunt.threshold} — nothing turned up this time.
               </p>
             )}
             {hunt?.state === "pending" && (
@@ -313,6 +361,57 @@ export default function SlugHuntPanel({ isDungeonMaster = false, readOnly = fals
               <p className="slughunt-hunt-result">The trail went cold — you found nothing this time.</p>
             )}
             {hunt?.state === "error" && <p className="panel-error">{hunt.message}</p>}
+
+            {mySlugs.length > 0 && (
+              <div className="slughunt-bond">
+                <label htmlFor="slughunt-bond-slug">Bond with a slug</label>
+                {bondable.length === 0 ? (
+                  <p className="slughunt-hunt-tally">Every one of your slugs is already Bonded.</p>
+                ) : (
+                  <>
+                    <div className="slughunt-bond-row">
+                      <select id="slughunt-bond-slug" value={bondId} onChange={(e) => setBondId(e.target.value)}>
+                        <option value="">Choose a slug…</option>
+                        {bondable.map((s) => (
+                          <option key={s.id} value={s.id}>
+                            {slugLabel(s)} · {LOYALTY_TIER_LABELS[s.loyaltyTier]} {Math.round((s.loyaltyFill ?? 0) * 100)}%
+                          </option>
+                        ))}
+                      </select>
+                      <button
+                        type="button"
+                        className="panel-btn"
+                        onClick={doBond}
+                        disabled={!bondChoice || locked || bond?.state === "busy"}
+                      >
+                        <HandHeartIcon weight="bold" />
+                        Bond
+                      </button>
+                    </div>
+                    {status && (
+                      <p className="slughunt-hunt-tally">
+                        One action adds {status.bondShots} {status.bondShots === 1 ? "shot" : "shots"} of loyalty (your Slug
+                        Handling).
+                      </p>
+                    )}
+                  </>
+                )}
+                {bond?.state === "done" && (
+                  <p className="slughunt-hunt-result slughunt-hunt-result--good" role="status">
+                    {bond.rose ? (
+                      <>
+                        <strong>{bond.name}</strong> is now {bond.tierLabel}!
+                      </>
+                    ) : (
+                      <>
+                        <strong>{bond.name}</strong> warmed to you (+{bond.shots} {bond.shots === 1 ? "shot" : "shots"}).
+                      </>
+                    )}
+                  </p>
+                )}
+                {bond?.state === "error" && <p className="panel-error">{bond.message}</p>}
+              </div>
+            )}
           </div>
         )}
       </div>

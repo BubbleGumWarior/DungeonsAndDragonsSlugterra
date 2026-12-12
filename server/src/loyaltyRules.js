@@ -30,6 +30,21 @@ export function loyaltyPerShot(tier, handlingMod = 0) {
   return needed ? 1 / needed : 0;
 }
 
+// Feeds `shots` shots' worth of trust into a slug, tier by tier -- the same
+// per-shot step firing gives (see recordSlugShots in routes/combat.js).
+export function applyLoyaltyShots(tier, progress, shots, handlingMod = 0) {
+  let t = tier;
+  let p = progress || 0;
+  for (let i = 0; i < shots && t < LOYALTY_TIER_MAX; i++) {
+    p += loyaltyPerShot(t, handlingMod);
+    if (p >= 1 - LOYALTY_FULL_EPSILON) {
+      t += 1;
+      p = 0;
+    }
+  }
+  return { tier: t, progress: p, rose: t > tier };
+}
+
 // What the DM reads: shots done and needed at the owner's handling right now.
 export function loyaltyShotsReadout(tier, progress, handlingMod = 0) {
   const needed = shotsForNextTier(tier, handlingMod);

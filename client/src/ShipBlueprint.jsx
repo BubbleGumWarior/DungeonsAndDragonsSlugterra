@@ -11,6 +11,7 @@ import {
   PlanetIcon,
   WrenchIcon,
   PackageIcon,
+  FlaskIcon,
 } from "@phosphor-icons/react";
 import { useAuth } from "./AuthContext.jsx";
 import { useLiveState } from "./AccessSocket.jsx";
@@ -18,6 +19,7 @@ import { downscaleImageFile } from "./imageDownscale.js";
 import { PLANETS } from "./planetData.js";
 import useTravel from "./useTravel.js";
 import NavConsole from "./NavConsole.jsx";
+import SlugLab from "./SlugLab.jsx";
 import ShipWorkPanel from "./ShipWorkPanel.jsx";
 import { ROMAN, navRangeText } from "./shipData.js";
 import { formatG, formatSpeed } from "./travelFormat.js";
@@ -26,6 +28,13 @@ import "./ShipBlueprint.css";
 // The compartment a ship needs to travel: its online Nav Computer opens the star
 // console (mirrors NAV_COMPUTER_KEY in server/src/shipRules.js).
 const NAV_COMPUTER_KEY = "nav-computer";
+// Its online Slug Lab opens the lab bench (the "slug-lab" blueprint there).
+const SLUG_LAB_KEY = "slug-lab";
+// The compartments that are doors: an online one opens a full-screen room.
+const ROOMS = {
+  [NAV_COMPUTER_KEY]: { tag: "Star console", enter: "Enter the star console", Icon: PlanetIcon, dark: "The star console stays dark until this compartment is online." },
+  [SLUG_LAB_KEY]: { tag: "Slug Lab", enter: "Enter the Slug Lab", Icon: FlaskIcon, dark: "The lab stays shut until this compartment is online." },
+};
 
 function authHeaders(token, extra) {
   return { Authorization: `Bearer ${token}`, ...extra };
@@ -126,20 +135,20 @@ export default function ShipBlueprint({ isDungeonMaster = false, assistant = fal
   const [workBusy, setWorkBusy] = useState(false);
   const [workError, setWorkError] = useState(null);
   const [workResult, setWorkResult] = useState(null);
-  const [consoleOpen, setConsoleOpen] = useState(false); // the Nav Computer's star console
-  // The Deck Plan is a tablet in the player's hands. Stepping into the console
-  // drops it (it falls out of view as the room comes up around you); leaving
-  // picks it back up. "drop" holds while the console is open.
+  const [room, setRoom] = useState(null); // { key, name } of the full-screen room that is open
+  // The Deck Plan is a tablet in the player's hands. Stepping into a room (the
+  // star console or the Slug Lab) drops it (it falls out of view as the room
+  // comes up around you); leaving picks it back up. "drop" holds while inside.
   const [tabletPhase, setTabletPhase] = useState("idle"); // idle | drop | raise
   const raiseTimer = useRef(null);
   useEffect(() => () => clearTimeout(raiseTimer.current), []);
-  function openConsole() {
+  function openRoom(key, name) {
     clearTimeout(raiseTimer.current);
     setTabletPhase("drop");
-    setConsoleOpen(true);
+    setRoom({ key, name });
   }
-  function closeConsole() {
-    setConsoleOpen(false);
+  function closeRoom() {
+    setRoom(null);
     setTabletPhase("raise");
     raiseTimer.current = setTimeout(() => setTabletPhase("idle"), 800);
   }
@@ -545,7 +554,7 @@ export default function ShipBlueprint({ isDungeonMaster = false, assistant = fal
   const compartments = ship?.compartments || [];
   const navComputer = compartments.find((c) => c.templateKey === NAV_COMPUTER_KEY) || null;
   const navReady = compartments.some((c) => c.templateKey === NAV_COMPUTER_KEY && c.status === "online");
-  const isNavPin = (c) => c.templateKey === NAV_COMPUTER_KEY;
+  const roomFor = (c) => ROOMS[c.templateKey] ?? null;
   // How many tiers a compartment's blueprint has (1 for custom ones).
   const blueprintTiers = (key) =>
     info?.blueprints?.find((b) => b.key === key)?.maxTier ?? templates.defaults.find((t) => t.key === key)?.maxTier ?? 1;
@@ -625,7 +634,7 @@ export default function ShipBlueprint({ isDungeonMaster = false, assistant = fal
               >
                 <MapPinSimpleIcon weight="bold" /> {placing ? "Click the plan…" : "Add compartment"}
               </button>
-              <button type="button" className="ship-btn" onClick={openConsole}>
+              <button type="button" className="ship-btn" onClick={() => openRoom(NAV_COMPUTER_KEY, navComputer?.label)}>
                 <PlanetIcon weight="bold" /> Open the star console
               </button>
               {ships.find((s) => s.id === viewShipId && !s.isActive) && (
@@ -821,19 +830,19 @@ export default function ShipBlueprint({ isDungeonMaster = false, assistant = fal
             <img className="ship-plan-img" src={ship.image} alt={`${ship.name} deck plan`} draggable={false} />
             {compartments.map((c) => {
               const status = STATUS_META[c.status] ? c.status : "empty";
-              const navOnline = isNavPin(c) && status === "online";
+              const door = status === "online" ? roomFor(c) : null;
               const maxTier = blueprintTiers(c.templateKey);
               const tierTag = maxTier > 1 && status !== "empty" ? ` · Tier ${ROMAN[c.tier || 1]}` : "";
               return (
                 <button
                   key={c.id}
                   type="button"
-                  className={`ship-node ship-node--${status} ${c.id === selectedId ? "ship-node--selected" : ""} ${navOnline ? "ship-node--nav" : ""} ${c.upgradingTo ? "ship-node--upgrading" : ""}`}
+                  className={`ship-node ship-node--${status} ${c.id === selectedId ? "ship-node--selected" : ""} ${door ? "ship-node--nav" : ""} ${c.upgradingTo ? "ship-node--upgrading" : ""}`}
                   style={{ left: `${c.xPct}%`, top: `${c.yPct}%`, "--flag": statusMeta(status).color }}
                   title={`${c.label}${tierTag} · ${statusMeta(status).label}${
                     status === "building" ? ` ${c.progressDays || 0}/${c.buildDays} days` : ""
                   }${c.upgradingTo ? ` · upgrading to Tier ${ROMAN[c.upgradingTo]} ${c.progressDays || 0}/${c.buildDays} days` : ""}${
-                    isNavPin(c) && status === "online" ? " · click to enter the star console" : ""
+                    door ? ` · click to ${door.enter.toLowerCase()}` : ""
                   }`}
                   onMouseDown={(e) => handleNodeMouseDown(e, c)}
                   onClick={(e) => {
@@ -842,19 +851,19 @@ export default function ShipBlueprint({ isDungeonMaster = false, assistant = fal
                       justDraggedRef.current = false;
                       return;
                     }
-                    // A working Nav Computer is a door, not a pin: players
-                    // step straight into the console. (The DM selects it to edit
-                    // it, and has an Enter button in the panel.)
-                    if (isNavPin(c) && status === "online" && !isDungeonMaster) {
-                      openConsole();
+                    // A working Nav Computer or Slug Lab is a door, not a pin:
+                    // players step straight in. (The DM selects it to edit it,
+                    // and has an Enter button in the panel.)
+                    if (door && !isDungeonMaster) {
+                      openRoom(c.templateKey, c.label);
                       return;
                     }
                     setSelectedId(c.id);
                   }}
                 >
-                  <span className="ship-node-dot">{navOnline && <PlanetIcon weight="fill" />}</span>
-                  {navOnline ? (
-                    <span className="ship-node-nav-tag">Star console</span>
+                  <span className="ship-node-dot">{door && <door.Icon weight="fill" />}</span>
+                  {door ? (
+                    <span className="ship-node-nav-tag">{door.tag}</span>
                   ) : (
                     <span className="ship-node-hint">
                       {c.label}
@@ -1051,9 +1060,13 @@ export default function ShipBlueprint({ isDungeonMaster = false, assistant = fal
                 {selected.status === "building" && <Engineers compartment={selected} />}
               </div>
 
-              {isNavPin(selected) && selected.status === "online" && (
-                <button type="button" className="ship-btn ship-btn--primary" onClick={openConsole}>
-                  <PlanetIcon weight="bold" /> Enter the star console
+              {roomFor(selected) && selected.status === "online" && (
+                <button
+                  type="button"
+                  className="ship-btn ship-btn--primary"
+                  onClick={() => openRoom(selected.templateKey, selected.label)}
+                >
+                  {roomFor(selected).enter}
                 </button>
               )}
 
@@ -1081,8 +1094,8 @@ export default function ShipBlueprint({ isDungeonMaster = false, assistant = fal
                   onAttempt={attemptWork}
                 />
               )}
-              {isNavPin(selected) && selected.status !== "online" && (
-                <p className="ship-detail-body">The star console stays dark until this compartment is online.</p>
+              {roomFor(selected) && selected.status !== "online" && (
+                <p className="ship-detail-body">{roomFor(selected).dark}</p>
               )}
               {selected.accelBonusG ? (
                 <p className="ship-detail-body">
@@ -1127,12 +1140,20 @@ export default function ShipBlueprint({ isDungeonMaster = false, assistant = fal
         </div>
       </div>
 
-      {consoleOpen && (
+      {room?.key === NAV_COMPUTER_KEY && (
         <NavConsole
           isDungeonMaster={isDungeonMaster}
           assistant={assistant}
-          chamberName={navComputer?.label || "Nav Computer"}
-          onClose={closeConsole}
+          chamberName={room.name || "Nav Computer"}
+          onClose={closeRoom}
+        />
+      )}
+      {room?.key === SLUG_LAB_KEY && (
+        <SlugLab
+          isDungeonMaster={isDungeonMaster}
+          assistant={assistant}
+          chamberName={room.name || "Slug Lab"}
+          onClose={closeRoom}
         />
       )}
     </div>

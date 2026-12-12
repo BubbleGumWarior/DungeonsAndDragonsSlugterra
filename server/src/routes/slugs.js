@@ -123,6 +123,7 @@ export function toClientSlug(row) {
     podBroken: Boolean(row.pod_broken),
     megaMorphAllowed: Boolean(row.mega_morph_allowed),
     injured: Boolean(row.injured),
+    mods: Array.isArray(row.mods) ? row.mods : [],
     counterLosses: row.counter_losses ?? 0,
     createdAt: row.created_at,
   };

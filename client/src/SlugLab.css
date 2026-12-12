@@ -1,0 +1,1065 @@
+/* The Slug Lab: the Nav Computer's sister room. A picture of the lab (the DM's
+   own artwork, client/public/ship/slug-lab.webp) with the chosen slug projected
+   from the lens of its round table, in the same gold light as the star map.
+   Everything on the stage is placed as a share of the picture, so the hologram
+   stays on the table on any screen. Nothing loops: things move only when you
+   change something. */
+
+.slug-lab {
+  --holo: 224, 197, 132; /* --gold-soft as an rgb triplet, for translucent light */
+  --arrive: cubic-bezier(0.16, 1, 0.3, 1);
+
+  /* The picture is 1916 x 821, and the table's lens sits 53.1% down it. */
+  --img-ar: 2.3337;
+  --stage-h: 100vh;
+  --stage-w: max(calc(var(--stage-h) * var(--img-ar)), min(100vw, calc(var(--stage-h) * var(--img-ar) * 1.4)));
+  --lens-y: 53.1%;
+  /* The table top as an ellipse: its rim in the picture. */
+  --table-w: calc(var(--stage-w) * 0.359);
+  --table-h: calc(var(--stage-h) * 0.119);
+  --table-y: 53.6%;
+  --side-w: min(280px, 23vw);
+  /* How far the hologram may spread either side of the slug. */
+  --reach: min(calc(var(--stage-h) * 0.4), calc(50vw - var(--side-w) - 44px));
+  --art-h: calc(var(--stage-h) * 0.385);
+  --art-w: calc(var(--art-h) * 0.71);
+  --token: clamp(44px, 7vh, 64px);
+
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  color: var(--ink);
+}
+
+.slug-lab ::selection {
+  background: rgba(var(--holo), 0.3);
+  color: var(--ink);
+}
+
+.slug-lab * {
+  scrollbar-color: var(--gold-dim) transparent;
+  scrollbar-width: thin;
+}
+
+.slug-lab button:focus-visible,
+.slug-lab select:focus-visible {
+  outline: 2px solid var(--gold);
+  outline-offset: 2px;
+}
+
+/* The backdrop arrives a beat after the tablet starts to fall, so the fall is seen. */
+.slug-lab::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: #050506;
+  animation: lab-fade 0.45s 0.3s both;
+}
+
+/* ---- the stage: the picture, and everything pinned to its table ------------ */
+
+.lab-stage {
+  position: absolute;
+  top: 0;
+  left: 50%;
+  width: var(--stage-w);
+  height: var(--stage-h);
+  transform: translateX(-50%);
+  animation: lab-look-up 1.25s 0.4s var(--ease-out) both;
+}
+
+.lab-picture {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: fill;
+  user-select: none;
+  -webkit-user-drag: none;
+}
+
+.lab-scrim {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background:
+    radial-gradient(ellipse 40% 46% at 50% 34%, rgba(4, 4, 6, 0.5), transparent 75%),
+    linear-gradient(to bottom, rgba(5, 5, 6, 0.55), transparent 22%),
+    linear-gradient(to top, rgba(5, 5, 6, 0.5), transparent 34%);
+}
+
+/* The beam: a column of light as wide as the table, its foot following the
+   round front of the rim. */
+.lab-cone {
+  position: absolute;
+  left: 50%;
+  top: 14%;
+  width: var(--table-w);
+  height: calc(var(--table-y) + var(--table-h) / 2 - 14%);
+  translate: -50% 0;
+  border-radius: 0 0 50% 50% / 0 0 calc(var(--table-h) / 2) calc(var(--table-h) / 2);
+  background: linear-gradient(to top, rgba(var(--holo), 0.32), rgba(var(--holo), 0.12) 56%, transparent 94%);
+  /* An inset glow takes the rounded corners' shape, so the foot reads as round. */
+  box-shadow: inset 0 -14px 22px -10px rgba(var(--holo), 0.6);
+  -webkit-mask-image: linear-gradient(to right, transparent, #000 2%, #000 98%, transparent);
+  mask-image: linear-gradient(to right, transparent, #000 2%, #000 98%, transparent);
+  pointer-events: none;
+}
+
+/* Light pooled on the table top, rim to rim. */
+.lab-emitter,
+.lab-flare {
+  position: absolute;
+  left: 50%;
+  top: var(--table-y);
+  width: var(--table-w);
+  height: var(--table-h);
+  translate: -50% -50%;
+  border-radius: 50%;
+  pointer-events: none;
+  mix-blend-mode: screen;
+}
+
+.lab-emitter {
+  border: 2px solid rgba(var(--holo), 0.7);
+  box-shadow: 0 0 14px rgba(var(--holo), 0.35), inset 0 0 18px rgba(var(--holo), 0.25);
+  background: radial-gradient(ellipse at 50% 50%, rgba(var(--holo), 0.42) 0%, rgba(var(--holo), 0.14) 52%, transparent 76%);
+}
+
+.lab-emitter::after {
+  content: "";
+  position: absolute;
+  inset: 18% 12%;
+  border-radius: 50%;
+  border: 1px solid rgba(var(--holo), 0.35);
+}
+
+/* One flare as something is taken apart or fitted: the table did it. */
+.lab-flare {
+  background: radial-gradient(ellipse at 50% 50%, rgba(255, 236, 188, 0.95), rgba(var(--holo), 0.35) 45%, transparent 72%);
+  opacity: 0;
+  animation: lab-flare 0.7s var(--ease-out);
+}
+
+/* ---- the nameplate, at the head of the projection --------------------------- */
+
+.lab-plate {
+  position: absolute;
+  top: max(8.5%, 14px);
+  left: 50%;
+  translate: -50% 0;
+  width: max-content;
+  max-width: min(520px, calc(100vw - 2 * var(--side-w) - 64px));
+  text-align: center;
+  text-shadow: 0 1px 10px rgba(0, 0, 0, 0.95);
+}
+
+.lab-plate h2 {
+  margin: 0;
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-size: clamp(18px, 2.8vh, 26px);
+  line-height: 1.2;
+  text-wrap: balance;
+  overflow-wrap: anywhere;
+  color: var(--gold-soft);
+}
+
+.lab-statline {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 4px 14px;
+  margin: 4px 0 0;
+  font-size: 13px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.lab-statline .is-better {
+  color: var(--success);
+}
+
+.lab-statline .is-worse {
+  color: var(--danger);
+}
+
+/* ---- the slug, made of light ------------------------------------------------ */
+
+.lab-specimen {
+  position: absolute;
+  left: 50%;
+  top: calc(var(--lens-y) - var(--art-h) * 0.94);
+  width: var(--art-w);
+  height: var(--art-h);
+  translate: -50% 0;
+  mix-blend-mode: screen;
+  pointer-events: none;
+}
+
+/* The element's glow where the figure meets the lens. */
+.lab-specimen::before {
+  content: "";
+  position: absolute;
+  left: -12%;
+  right: -12%;
+  bottom: -4%;
+  height: 22%;
+  border-radius: 50%;
+  background: radial-gradient(ellipse at 50% 50%, color-mix(in srgb, var(--type) 70%, transparent), transparent 70%);
+}
+
+.lab-figure {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  animation: lab-materialise 0.32s var(--arrive) both;
+}
+
+/* The first one waits for the room. */
+.slug-lab:not(.is-live) .lab-figure {
+  animation-duration: 0.7s;
+  animation-delay: 1.35s;
+}
+
+.lab-figure img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  filter: contrast(1.22) saturate(1.2) brightness(1.14);
+  /* Soft-edged, with fine static scanlines. */
+  -webkit-mask-image: radial-gradient(ellipse 62% 58% at 50% 52%, #000 72%, transparent 100%),
+    repeating-linear-gradient(to bottom, rgba(0, 0, 0, 0.82) 0 1px, #000 1px 3px);
+  -webkit-mask-composite: source-in;
+  mask-image: radial-gradient(ellipse 62% 58% at 50% 52%, #000 72%, transparent 100%),
+    repeating-linear-gradient(to bottom, rgba(0, 0, 0, 0.82) 0 1px, #000 1px 3px);
+  mask-composite: intersect;
+}
+
+.lab-figure > svg {
+  position: absolute;
+  inset: 30% 22%;
+  width: 56%;
+  height: 40%;
+  color: var(--gold-soft);
+}
+
+/* A bright line that draws the figure upward as it arrives. */
+.lab-scan {
+  position: absolute;
+  left: 4%;
+  right: 4%;
+  bottom: 0;
+  height: 2px;
+  background: linear-gradient(to right, transparent, rgba(255, 236, 188, 0.95), transparent);
+  opacity: 0;
+  animation: lab-scan 0.32s var(--arrive);
+}
+
+.slug-lab:not(.is-live) .lab-scan {
+  animation-duration: 0.7s;
+  animation-delay: 1.35s;
+}
+
+/* Coming apart: four bands of the figure slide off their own way. */
+.lab-figure.is-breaking {
+  animation: none;
+}
+
+.lab-figure img.lab-shard {
+  clip-path: inset(calc(var(--band) * 25%) 0 calc((3 - var(--band)) * 25%) 0);
+  animation: lab-shard 0.65s var(--ease-in-out) forwards;
+}
+
+/* ---- parts and sockets around it -------------------------------------------- */
+
+.lab-orbit {
+  position: absolute;
+  top: calc(var(--lens-y) - var(--art-h) - 2%);
+  height: calc(var(--art-h) + 1%);
+  width: calc(var(--reach) - var(--art-w) / 2 - 14px);
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: clamp(4px, 1vh, 10px);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  pointer-events: none;
+  transition: opacity 0.35s var(--ease-out);
+}
+
+.lab-stage.is-breaking .lab-orbit {
+  opacity: 0;
+}
+
+.lab-orbit--left {
+  right: calc(50% + var(--art-w) / 2 + 24px);
+  align-items: flex-end;
+}
+
+.lab-orbit--right {
+  left: calc(50% + var(--art-w) / 2 + 24px);
+  align-items: flex-start;
+}
+
+.lab-orbit li {
+  max-width: 100%;
+  pointer-events: auto;
+  animation: lab-deploy-left 0.28s calc(var(--i) * 40ms) var(--arrive) both;
+}
+
+.lab-orbit--right li {
+  animation-name: lab-deploy-right;
+}
+
+.slug-lab:not(.is-live) .lab-orbit li {
+  animation-delay: calc(1.75s + var(--i) * 60ms);
+}
+
+.lab-node {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 100%;
+  min-height: 34px;
+  padding: 5px 12px;
+  border: 1px solid rgba(var(--holo), 0.4);
+  border-radius: 8px;
+  background: rgba(5, 5, 6, 0.74);
+  color: var(--ink);
+  font-family: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 1.3;
+  text-align: left;
+}
+
+.lab-node svg {
+  flex: none;
+  width: 15px;
+  height: 15px;
+  color: var(--gold-soft);
+}
+
+/* The hairline tying each node back to the slug. */
+.lab-orbit .lab-node::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  width: 18px;
+  height: 1px;
+}
+
+.lab-orbit--left .lab-node::after {
+  left: calc(100% + 1px);
+  background: linear-gradient(to right, rgba(var(--holo), 0.55), transparent);
+}
+
+.lab-orbit--right .lab-node::after {
+  right: calc(100% + 1px);
+  background: linear-gradient(to left, rgba(var(--holo), 0.55), transparent);
+}
+
+.lab-node--fitted {
+  border-color: var(--gold);
+  background: rgba(46, 37, 18, 0.88);
+  color: var(--gold-soft);
+}
+
+.lab-node .lab-lock {
+  width: 11px;
+  height: 11px;
+}
+
+.lab-node--open {
+  border-style: dashed;
+  color: var(--ink-dim);
+}
+
+.lab-node--ghost {
+  border-style: dashed;
+  border-color: var(--gold);
+  cursor: pointer;
+  transition: transform 0.14s var(--ease-out), background 0.15s var(--ease-out);
+}
+
+.lab-node--ghost:active {
+  transform: scale(0.97);
+}
+
+.lab-node--armed {
+  border-style: solid;
+  border-color: var(--maroon-500);
+  background: var(--maroon-700);
+}
+
+.lab-node--seated {
+  animation: lab-seat 0.6s var(--ease-out);
+}
+
+.lab-flyer {
+  position: fixed;
+  z-index: 8;
+  color: var(--gold-soft);
+  filter: drop-shadow(0 2px 8px rgba(var(--holo), 0.9));
+  pointer-events: none;
+}
+
+/* What a dismantle turned up, rising off the lens. */
+.lab-yield {
+  position: absolute;
+  left: 50%;
+  top: 30%;
+  translate: -50% 0;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 10px;
+  width: calc(var(--reach) * 2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.lab-yield li {
+  animation: lab-rise 0.5s calc(var(--i) * 110ms) var(--arrive) both;
+}
+
+.lab-yield .lab-node {
+  min-height: 44px;
+  padding: 8px 16px;
+  border-color: var(--gold);
+  font-size: 14px;
+}
+
+/* ---- the slugs standing round the table's front ----------------------------- */
+
+.lab-tokens {
+  position: absolute;
+  left: 50%;
+  top: 60.5%;
+  translate: -50% 0;
+  display: flex;
+  justify-content: safe center;
+  align-items: flex-start;
+  gap: 8px;
+  width: max-content;
+  max-width: calc(100vw - 2 * var(--side-w) - 64px);
+  margin: 0;
+  padding: 18px 8px 6px;
+  overflow-x: auto;
+  list-style: none;
+}
+
+.lab-token {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  width: calc(var(--token) + 20px);
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ink-dim);
+  font-family: inherit;
+  cursor: pointer;
+  transition: transform 0.16s var(--ease-out), opacity 0.16s var(--ease-out);
+}
+
+.lab-token:active {
+  transform: scale(0.95);
+}
+
+.lab-token-art {
+  display: grid;
+  place-items: center;
+  width: var(--token);
+  height: var(--token);
+  border: 2px solid color-mix(in srgb, var(--type) 70%, rgba(var(--holo), 0.4));
+  border-radius: 50%;
+  background: var(--charcoal-950);
+  overflow: hidden;
+  transition: border-color 0.16s var(--ease-out), box-shadow 0.16s var(--ease-out);
+}
+
+.lab-token-art img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: 50% 28%; /* the face, on a tall portrait */
+}
+
+.lab-token-art svg {
+  width: 45%;
+  height: 45%;
+}
+
+.lab-token-name {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11.5px;
+  font-weight: 600;
+  text-shadow: 0 1px 6px #000;
+}
+
+.lab-token[aria-pressed="true"] {
+  color: var(--gold-soft);
+}
+
+.lab-token[aria-pressed="true"] .lab-token-art {
+  border-color: var(--gold-soft);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.6), 0 0 0 3px rgba(var(--holo), 0.35);
+}
+
+.lab-token--blocked {
+  opacity: 0.45;
+}
+
+/* ---- the controls on the table's front face --------------------------------- */
+
+.lab-console {
+  position: absolute;
+  left: 50%;
+  top: calc(63% + var(--token) + 30px);
+  translate: -50% 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  width: min(520px, calc(100vw - 2 * var(--side-w) - 64px));
+  text-align: center;
+}
+
+.lab-note {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--ink-dim);
+}
+
+.lab-console .lab-note {
+  padding: 4px 12px;
+  border-radius: 8px;
+  background: rgba(5, 5, 6, 0.72);
+}
+
+.lab-note--strong {
+  color: var(--ink) !important;
+  font-weight: 700;
+}
+
+.lab-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+}
+
+.lab-error {
+  margin: 0;
+  padding: 7px 12px;
+  border: 1px solid var(--danger);
+  border-radius: 8px;
+  background: rgba(5, 5, 6, 0.9);
+  color: var(--danger);
+  font-size: 13px;
+}
+
+.lab-leave,
+.lab-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  flex: none;
+  min-height: 40px;
+  padding: 0 18px;
+  white-space: nowrap;
+  border: 1px solid rgba(var(--holo), 0.4);
+  border-radius: 8px;
+  background: rgba(5, 5, 6, 0.75);
+  color: var(--ink);
+  font-family: inherit;
+  font-size: 13.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.15s var(--ease-out), border-color 0.15s var(--ease-out), transform 0.12s var(--ease-out);
+}
+
+.lab-leave svg,
+.lab-btn svg {
+  width: 14px;
+  height: 14px;
+}
+
+.lab-btn:active:not(:disabled),
+.lab-leave:active {
+  transform: scale(0.97);
+}
+
+.lab-btn:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.lab-btn--gold {
+  border-color: var(--gold);
+  background: rgba(62, 50, 24, 0.92);
+  color: var(--gold-soft);
+}
+
+.lab-btn--danger {
+  border-color: var(--maroon-500);
+  background: linear-gradient(180deg, var(--maroon-600), var(--maroon-700));
+}
+
+/* ---- the top bar, tabs and component shelf ---------------------------------- */
+
+.lab-bar {
+  position: relative;
+  z-index: 6;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 14px 24px;
+  background: linear-gradient(to bottom, rgba(5, 5, 6, 0.78), rgba(5, 5, 6, 0));
+  pointer-events: none;
+  animation: lab-fade 0.5s 1.2s both;
+}
+
+.lab-bar > * {
+  pointer-events: auto;
+}
+
+.lab-bar-right {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+
+.lab-title {
+  margin: 0;
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-size: 20px;
+  letter-spacing: 0.06em;
+  color: var(--gold-soft);
+}
+
+.lab-rating {
+  max-width: calc(var(--side-w) + 100px);
+  margin: 2px 0 0;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--ink-dim);
+}
+
+.lab-owner {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12.5px;
+  color: var(--ink-dim);
+}
+
+.lab-owner select {
+  min-height: 40px;
+  padding: 0 10px;
+  border: 1px solid rgba(var(--holo), 0.4);
+  border-radius: 8px;
+  background: rgba(5, 5, 6, 0.85);
+  color: var(--ink);
+  font: inherit;
+}
+
+.lab-tabs {
+  position: relative;
+  z-index: 5;
+  align-self: flex-start;
+  display: flex;
+  gap: 4px;
+  width: var(--side-w);
+  margin: 6px 0 0 24px;
+  padding: 4px;
+  border: 1px solid rgba(var(--holo), 0.3);
+  border-radius: 10px;
+  background: rgba(5, 5, 6, 0.78);
+  animation: lab-fade 0.5s 1.2s both;
+}
+
+.lab-tab {
+  flex: 1;
+  min-height: 36px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--ink-dim);
+  font-family: inherit;
+  font-size: 13.5px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background 0.15s var(--ease-out), color 0.15s var(--ease-out);
+}
+
+.lab-tab[aria-selected="true"] {
+  background: rgba(var(--holo), 0.18);
+  color: var(--gold-soft);
+}
+
+.lab-side {
+  position: relative;
+  z-index: 5;
+  align-self: flex-start;
+  min-height: 0;
+  width: var(--side-w);
+  margin: 10px 0 24px 24px;
+  padding: 14px;
+  overflow-y: auto;
+  border: 1px solid rgba(var(--holo), 0.3);
+  border-radius: 14px;
+  background: rgba(10, 9, 8, 0.78);
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+  animation: lab-fade 0.5s 1.3s both;
+}
+
+.lab-side h3 {
+  margin: 0 0 10px;
+  font-family: var(--font-display);
+  font-size: 14px;
+  color: var(--gold-soft);
+}
+
+.lab-shelf {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.lab-component {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 8px 10px;
+  border: 1px solid rgba(var(--holo), 0.18);
+  border-radius: 10px;
+  background: rgba(5, 5, 6, 0.6);
+  color: var(--ink);
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.15s var(--ease-out), background 0.15s var(--ease-out), transform 0.12s var(--ease-out);
+}
+
+.lab-component:active {
+  transform: scale(0.98);
+}
+
+.lab-component[aria-pressed="true"] {
+  border-color: var(--gold);
+  background: rgba(var(--holo), 0.14);
+}
+
+.lab-component > svg {
+  flex: none;
+  width: 26px;
+  height: 26px;
+  color: var(--gold);
+}
+
+.lab-component span {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.lab-component strong {
+  font-size: 13.5px;
+  overflow-wrap: anywhere;
+}
+
+.lab-component small {
+  font-size: 11.5px;
+  color: var(--ink-dim);
+}
+
+/* The long description only for the one in hand, to keep the shelf short. */
+.lab-component-detail {
+  display: none !important;
+}
+
+.lab-component[aria-pressed="true"] .lab-component-detail {
+  display: block !important;
+  margin-top: 4px;
+  line-height: 1.45;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .lab-leave:hover,
+  .lab-btn:hover:not(:disabled) {
+    border-color: var(--gold);
+  }
+
+  .lab-component:hover,
+  .lab-node--ghost:hover:not(:disabled) {
+    border-color: var(--gold);
+  }
+
+  .lab-token:hover .lab-token-art {
+    border-color: var(--gold-soft);
+  }
+
+  .lab-tab:hover {
+    color: var(--ink);
+  }
+}
+
+/* ---- motion ----------------------------------------------------------------- */
+
+.lab-cone,
+.lab-emitter,
+.lab-plate,
+.lab-tokens,
+.lab-console {
+  animation: lab-fade 0.6s 1.35s both;
+}
+
+@keyframes lab-fade {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+/* The tablet falls, you look up, the room comes into view. */
+@keyframes lab-look-up {
+  from {
+    opacity: 0;
+    transform: translateX(-50%) translateY(-13%) scale(1.14);
+    filter: brightness(0.5);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(-50%) translateY(0) scale(1);
+    filter: none;
+  }
+}
+
+@keyframes lab-materialise {
+  from {
+    opacity: 0;
+    clip-path: inset(100% 0 0 0);
+    transform: translateY(14px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    clip-path: inset(0 0 0 0);
+    transform: none;
+  }
+}
+
+@keyframes lab-scan {
+  from { opacity: 1; transform: translateY(0); }
+  to { opacity: 0.2; transform: translateY(calc(-1 * var(--art-h))); }
+}
+
+@keyframes lab-shard {
+  0% { opacity: 1; transform: none; }
+  30% { opacity: 1; transform: translateX(calc((var(--band) - 1.5) * 4px)); }
+  100% {
+    opacity: 0;
+    transform: translate(calc((var(--band) - 1.5) * 90px), calc((var(--band) - 1.5) * 26px)) scale(0.9);
+  }
+}
+
+@keyframes lab-deploy-left {
+  from { opacity: 0; transform: translateX(28px) scale(0.95); }
+  to { opacity: 1; transform: none; }
+}
+
+@keyframes lab-deploy-right {
+  from { opacity: 0; transform: translateX(-28px) scale(0.95); }
+  to { opacity: 1; transform: none; }
+}
+
+@keyframes lab-rise {
+  from { opacity: 0; transform: translateY(18vh) scale(0.9); filter: blur(4px); }
+  to { opacity: 1; transform: none; filter: none; }
+}
+
+@keyframes lab-seat {
+  0% { transform: scale(1.14); box-shadow: 0 4px 24px rgba(var(--holo), 0.8); }
+  100% { transform: none; box-shadow: 0 4px 24px transparent; }
+}
+
+@keyframes lab-flare {
+  0% { opacity: 0; }
+  20% { opacity: 1; }
+  100% { opacity: 0; }
+}
+
+/* ---- narrow screens: the room dims to a backdrop and the hologram stacks ---- */
+
+@media (max-width: 960px) {
+  .slug-lab {
+    --side-w: 100%;
+    --art-h: 230px;
+    overflow-y: auto;
+  }
+
+  .lab-bar {
+    order: -2;
+    flex-wrap: wrap;
+    padding: 10px 12px;
+  }
+
+  .lab-rating {
+    max-width: none;
+  }
+
+  .lab-tabs {
+    order: -1;
+    width: auto;
+    align-self: stretch;
+    margin: 0 12px;
+  }
+
+  .lab-stage {
+    position: static;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 10px;
+    width: 100%;
+    height: auto;
+    padding: 12px 12px 0;
+    transform: none;
+    animation: lab-fade 0.6s 0.5s both;
+  }
+
+  .lab-picture {
+    position: fixed;
+    object-fit: cover;
+    filter: brightness(0.4);
+    z-index: -1;
+  }
+
+  .lab-scrim,
+  .lab-cone,
+  .lab-emitter,
+  .lab-flare {
+    display: none;
+  }
+
+  .lab-plate,
+  .lab-specimen,
+  .lab-orbit,
+  .lab-yield,
+  .lab-tokens,
+  .lab-console {
+    position: relative;
+    top: auto;
+    left: auto;
+    right: auto;
+    translate: none;
+    max-width: 100%;
+  }
+
+  .lab-specimen {
+    flex: none;
+  }
+
+  /* Both columns become one wrapping cloud under the slug. */
+  .lab-orbit {
+    height: auto;
+    width: 100%;
+    flex-direction: row;
+    flex-wrap: wrap;
+    justify-content: center;
+    align-items: center;
+  }
+
+  .lab-orbit li {
+    translate: none !important;
+  }
+
+  .lab-orbit .lab-node::after {
+    display: none;
+  }
+
+  /* The two lists sit as one cloud. */
+  .lab-orbit--left + .lab-orbit--right {
+    margin-top: -4px;
+  }
+
+  .lab-yield,
+  .lab-console {
+    width: 100%;
+  }
+
+  .lab-tokens {
+    width: 100%;
+    justify-content: safe center;
+  }
+
+  .lab-tokens li {
+    translate: none !important;
+  }
+
+  .lab-side {
+    flex: none;
+    align-self: stretch;
+    width: auto;
+    margin: 14px 12px 20px;
+  }
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .lab-side {
+    background: #0c0b0a;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}
+
+/* Less movement: things still fade, so you can see what changed. */
+@media (prefers-reduced-motion: reduce) {
+  .lab-stage,
+  .lab-figure,
+  .slug-lab:not(.is-live) .lab-figure,
+  .lab-orbit li,
+  .lab-orbit--right li,
+  .lab-yield li {
+    animation: lab-fade 0.2s both;
+  }
+
+  .lab-figure img.lab-shard {
+    animation: lab-fade 0.15s reverse forwards;
+  }
+
+  .lab-scan,
+  .lab-flare,
+  .lab-node--seated {
+    animation: none;
+  }
+
+  .lab-token,
+  .lab-btn,
+  .lab-component {
+    transition: none;
+  }
+}

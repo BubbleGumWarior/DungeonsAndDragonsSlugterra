@@ -7,12 +7,22 @@ import { requireAuth } from "../middleware/auth.js";
 import { requireDmView, requireDmEdit } from "../roles.js";
 import { broadcastAll, notifyUser } from "../ws.js";
 import { characterSkillMod } from "../characterRules.js";
-import { huntAttemptsFor, huntFindsOnlyFloppers, arcanaOddsFactor, FLOPPER_NAME } from "../huntRules.js";
+import {
+  huntAttemptsFor,
+  huntFindsOnlyFloppers,
+  huntThresholdFor,
+  bondShotsFor,
+  arcanaOddsFactor,
+  FLOPPER_NAME,
+} from "../huntRules.js";
+import { applyLoyaltyShots, LOYALTY_TIER_LABELS } from "../loyaltyRules.js";
+import { LOYALTY_TIER_MAX } from "../slugRules.js";
 import { recordSlugpediaEntry } from "../slugpediaStore.js";
 import { grantSlugFromTemplate } from "../slugGrant.js";
 import { isTraveling } from "../travelService.js";
 import { worldHasWildlife } from "../planetRules.js";
 import { toClientTemplate } from "./slugTemplates.js";
+import { toClientSlug } from "./slugs.js";
 
 const router = Router();
 router.use(requireAuth);
@@ -30,7 +40,6 @@ try {
   console.error("Could not load slug hunt odds:", err);
 }
 
-const SUCCESS_THRESHOLD = 15; // total must be strictly above this
 const PENDING_TTL_MS = 30 * 60 * 1000;
 const PITY_MISS_LIMIT = 5; // this many misses in a row guarantees the next hunt
 
@@ -111,17 +120,41 @@ async function pickSlugForArea(areaIndex, arcanaMod = 0, natureMod = 0) {
   return byName.get(weighted[weighted.length - 1].name);
 }
 
-// The hunter's tally for this rest: how many tries they've used, how many
-// their Nature allows, and whether one has already turned something up.
+// The player's tally for this rest: how many actions (hunts and bonding
+// sessions) they've used, how many their Nature allows, how many finds they've
+// made, and what the next hunt has to beat.
 async function huntStatusFor(userId, character) {
-  const { rows } = await pool.query("SELECT attempts, found FROM slug_hunt_locks WHERE user_id = $1", [userId]);
+  const { rows } = await pool.query("SELECT attempts, finds FROM slug_hunt_locks WHERE user_id = $1", [userId]);
   const used = rows[0]?.attempts ?? 0;
-  const found = rows[0]?.found ?? false;
+  const finds = rows[0]?.finds ?? 0;
   const natureMod = characterSkillMod(character, "nature");
   const maxAttempts = huntAttemptsFor(natureMod);
-  const attemptsLeft = found ? 0 : Math.max(0, maxAttempts - used);
-  return { locked: attemptsLeft === 0, floppersOnly: huntFindsOnlyFloppers(natureMod), found, attemptsUsed: used, maxAttempts, attemptsLeft };
+  const attemptsLeft = Math.max(0, maxAttempts - used);
+  return {
+    locked: attemptsLeft === 0,
+    floppersOnly: huntFindsOnlyFloppers(natureMod),
+    finds,
+    attemptsUsed: used,
+    maxAttempts,
+    attemptsLeft,
+    threshold: huntThresholdFor(finds),
+    bondShots: bondShotsFor(characterSkillMod(character, "creatureHandling")),
+  };
 }
+
+// Takes one of this rest's actions, or returns false when none are left. A
+// single conditional upsert, so two clicks can't both spend the last one.
+async function spendAction(userId, maxAttempts) {
+  const { rowCount } = await pool.query(
+    `INSERT INTO slug_hunt_locks (user_id, attempts) VALUES ($1, 1)
+     ON CONFLICT (user_id) DO UPDATE SET attempts = slug_hunt_locks.attempts + 1
+     WHERE slug_hunt_locks.attempts < $2`,
+    [userId, maxAttempts]
+  );
+  return rowCount > 0;
+}
+
+const OUT_OF_ACTIONS = "You're out of actions this rest -- wait for the party to rest.";
 
 function huntPayload(hunt, template) {
   return {
@@ -172,7 +205,7 @@ async function postChatMessage(role, body) {
 router.get("/status", async (req, res) => {
   try {
     const { rows: charRows } = await pool.query("SELECT stats, proficiencies, expertise FROM characters WHERE user_id = $1", [req.user.sub]);
-    if (!charRows[0]) return res.json({ locked: false, found: false, attemptsUsed: 0, maxAttempts: 1, attemptsLeft: 1 });
+    if (!charRows[0]) return res.json({ locked: false, finds: 0, attemptsUsed: 0, maxAttempts: 1, attemptsLeft: 1, threshold: huntThresholdFor(0), bondShots: 1 });
     res.json(await huntStatusFor(req.user.sub, charRows[0]));
   } catch (err) {
     console.error(err);
@@ -181,10 +214,10 @@ router.get("/status", async (req, res) => {
 });
 
 // A player attempts a hunt at the party's current location. Rolls d20 + Slug
-// Handling server-side; on a total above 15 a pending hunt is created and the
-// DM(s) are prompted with a weighted-random slug to approve or reroll. A rest
-// allows as many tries as the hunter's Nature earns (see huntRules.js), but one
-// success ends the day's hunting.
+// Handling server-side; on a total above the threshold a pending hunt is created
+// and the DM(s) are prompted with a weighted-random slug to approve or reroll. A
+// rest allows as many actions as the hunter's Nature earns (see huntRules.js),
+// shared with bonding, and every find raises the threshold for the next.
 router.post("/attempt", async (req, res) => {
   try {
     const { rows: charRows } = await pool.query(
@@ -212,11 +245,8 @@ router.post("/attempt", async (req, res) => {
     }
 
     const before = await huntStatusFor(req.user.sub, character);
-    if (before.found) {
-      return res.status(409).json({ error: "You've already found a slug today -- wait for the party to rest." });
-    }
     if (before.attemptsLeft < 1) {
-      return res.status(409).json({ error: "You're out of hunts this rest -- wait for the party to rest." });
+      return res.status(409).json({ error: OUT_OF_ACTIONS });
     }
 
     const modifier = characterSkillMod(character, "creatureHandling");
@@ -229,7 +259,7 @@ router.post("/attempt", async (req, res) => {
     // regardless of the roll, so a bad-luck streak can't run forever.
     const missStreak = await getMissStreak(req.user.sub);
     const pityBreak = missStreak >= PITY_MISS_LIMIT;
-    const success = pityBreak || total > SUCCESS_THRESHOLD;
+    const success = pityBreak || total > before.threshold;
 
     // Arcana tilts which slug turns up; settle that before the attempt is
     // spent so an empty catalogue never costs a try.
@@ -240,12 +270,13 @@ router.post("/attempt", async (req, res) => {
       });
     }
 
-    // Spend the attempt; a success also ends the day's hunting.
-    await pool.query(
-      `INSERT INTO slug_hunt_locks (user_id, attempts, found) VALUES ($1, 1, $2::boolean)
-       ON CONFLICT (user_id) DO UPDATE SET attempts = slug_hunt_locks.attempts + 1, found = slug_hunt_locks.found OR $2::boolean`,
-      [req.user.sub, success]
-    );
+    // Spend the action; a success also raises the bar for the next hunt.
+    if (!(await spendAction(req.user.sub, before.maxAttempts))) {
+      return res.status(409).json({ error: OUT_OF_ACTIONS });
+    }
+    if (success) {
+      await pool.query("UPDATE slug_hunt_locks SET finds = finds + 1 WHERE user_id = $1", [req.user.sub]);
+    }
     const after = await huntStatusFor(req.user.sub, character);
     notifyUser(req.user.sub, { type: "slug-hunt-lock", userId: req.user.sub, status: after });
 
@@ -255,7 +286,7 @@ router.post("/attempt", async (req, res) => {
         "Player",
         `${character.name} tried a slug hunt on ${areaName(area)} but found nothing.`
       );
-      return res.json({ success: false, roll, modifier, total, area, areaName: areaName(area), status: after });
+      return res.json({ success: false, roll, modifier, total, threshold: before.threshold, area, areaName: areaName(area), status: after });
     }
 
     await resetMissStreak(req.user.sub);
@@ -283,6 +314,64 @@ router.post("/attempt", async (req, res) => {
   } catch (err) {
     console.error(err);
     res.status(500).json({ error: "Could not attempt the hunt." });
+  }
+});
+
+// Bonding: one of the same rest actions, spent on one of the player's own slugs
+// instead of a hunt. No roll -- it adds as many loyalty "shots" as their Slug
+// Handling modifier (at least one). Works anywhere, in transit included.
+router.post("/bond", async (req, res) => {
+  const slugId = Number(req.body?.slugId);
+  if (!Number.isInteger(slugId)) return res.status(400).json({ error: "Choose a slug to bond with." });
+  try {
+    const { rows: charRows } = await pool.query(
+      "SELECT name, stats, proficiencies, expertise FROM characters WHERE user_id = $1",
+      [req.user.sub]
+    );
+    const character = charRows[0];
+    if (!character) return res.status(400).json({ error: "You don't have a character sheet yet." });
+
+    const { rows: slugRows } = await pool.query("SELECT * FROM slugs WHERE id = $1 AND user_id = $2", [slugId, req.user.sub]);
+    const slug = slugRows[0];
+    if (!slug) return res.status(404).json({ error: "Slug not found." });
+    const label = slug.nickname || slug.name;
+    if (slug.loyalty_tier >= LOYALTY_TIER_MAX) {
+      return res.status(400).json({ error: `${label} is already Bonded -- there's nothing more to earn.` });
+    }
+
+    const before = await huntStatusFor(req.user.sub, character);
+    if (before.attemptsLeft < 1 || !(await spendAction(req.user.sub, before.maxAttempts))) {
+      return res.status(409).json({ error: OUT_OF_ACTIONS });
+    }
+
+    const handling = characterSkillMod(character, "creatureHandling");
+    const next = applyLoyaltyShots(slug.loyalty_tier, slug.loyalty_progress, before.bondShots, handling);
+    const { rows: updated } = await pool.query(
+      "UPDATE slugs SET loyalty_tier = $1, loyalty_progress = $2 WHERE id = $3 RETURNING *",
+      [next.tier, next.progress, slugId]
+    );
+    const after = await huntStatusFor(req.user.sub, character);
+    notifyUser(req.user.sub, { type: "slug-hunt-lock", userId: req.user.sub, status: after });
+    broadcastAll({ type: "slug-updated", userId: req.user.sub, slug: toClientSlug(updated[0]) });
+    broadcastAll({ type: "slug-loyalty-changed", userId: req.user.sub });
+    if (next.rose) notifyUser(req.user.sub, { type: "slug-tier-up", slugId, slugName: label, tier: next.tier });
+
+    await postChatMessage(
+      "Player",
+      `${character.name} spent some time bonding with ${label}.` +
+        (next.rose ? ` ${label} is now ${LOYALTY_TIER_LABELS[next.tier]}!` : "")
+    );
+
+    res.json({
+      shots: before.bondShots,
+      rose: next.rose,
+      tierLabel: LOYALTY_TIER_LABELS[next.tier],
+      slug: toClientSlug(updated[0]),
+      status: after,
+    });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: "Could not bond with that slug." });
   }
 });
 
@@ -370,6 +459,15 @@ router.post("/:id/dismiss", requireDmEdit, async (req, res) => {
   }
   try {
     pendingHunts.delete(hunt.id);
+    // A waved-off find doesn't count against the next hunt's threshold.
+    await pool.query("UPDATE slug_hunt_locks SET finds = GREATEST(0, finds - 1) WHERE user_id = $1", [hunt.initiatingUserId]);
+    const { rows: chars } = await pool.query("SELECT stats, proficiencies, expertise FROM characters WHERE user_id = $1", [
+      hunt.initiatingUserId,
+    ]);
+    if (chars[0]) {
+      const status = await huntStatusFor(hunt.initiatingUserId, chars[0]);
+      notifyUser(hunt.initiatingUserId, { type: "slug-hunt-lock", userId: hunt.initiatingUserId, status });
+    }
     // Same plain-theme note as a failed roll -- the DM waving it off reads to
     // the table as the hunt simply turning up nothing.
     await postChatMessage(
